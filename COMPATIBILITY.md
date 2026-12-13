@@ -149,7 +149,7 @@ dsh web: http://127.0.0.1:3099/?token=…
 1. **setup CLI 探测**：Phase 2A 实测，配置 GitHub 仓库后 `PUT settings/source:github` 返回 400 `agentCliSignedOut / spawn EPERM` —— **DSH 自身的子进程探测被沙箱"禁命名管道"拦下**，`runtime` 因此停在 `paused/setupPending`。本阶段的面板核验**未触发 setup 检查**（测试 profile 没配仓库，`setup/check` 会重启服务），沿用 Phase 2A 的实测结论。
    另外，**本机没有 GitHub CLI**（`gh` 不在 `PATH`，实测 `gh: 术语 'gh' 不会被识别…`；Phase 2A 因此用离线编译的 fake `gh` 做探测），所以真实的 `gh` 账号/仓库校验从未在本机跑过。
    → **普通终端 / 生产环境中装好 `gh` 后 setup 可走完并到达 `ready`，需在部署期人工复核一次。**
-2. **面板视觉渲染**：本次只做了 HTTP 层核验（HTML/JS/API 全 200），**未在浏览器里打开面板确认侧栏 `Superagent Plus` 入口与图标渲染** → 部署期人工复核项。
+2. **面板视觉渲染**：✅ **已核验（2026-12-14，浏览器实开）**——token 登录打开 `http://127.0.0.1:3099`，侧栏 `Superagent Plus` 入口、六个中文标签页（概览/来源/触发/评估/执行/设置）、概览四区块与重命名后的提示文案（`dsh-superagent-plus`）全部正常渲染；截图入库 [assets/panel-overview.png](assets/panel-overview.png)（同时作为市场 screenshots.json 首图）。
 3. **长时运行**：Source 轮询、Session 事件在 0.3.0 下的数小时行为未长跑验证（Phase 1/2A 均已登记）。
 
 ---

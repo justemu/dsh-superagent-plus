@@ -6,14 +6,18 @@ dsh-superagent-plus is a proactive coding agent for one GitHub repository, packa
 
 It is also a way of working with an agent: **take as little human attention as possible, and give as much value as possible.** [Upstream docs/000-philosophy.md](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/000-philosophy.md) explains the principle and what it asks of the operator.
 
+![Superagent Plus overview panel](https://raw.githubusercontent.com/justemu/dsh-superagent-plus/main/assets/panel-overview.png)
+
 ## Status
 
 | Phase | Scope | State |
 | --- | --- | --- |
 | 1 | Baseline, rename to `dsh-superagent-plus`, DSH 0.3.0-rc.1 compatibility smoke, Windows porting design | ✅ [PHASE1-REPORT.md](PHASE1-REPORT.md), [docs/PORTING-Windows.md](docs/PORTING-Windows.md) |
 | 2A | Native Windows runtime: platform-aware path schemas, `.cmd` worker shims, the Node service script replacing the Python one, `pwsh`/`powershell` prepare commands, platform-gated tests | ✅ [PHASE2A-REPORT.md](PHASE2A-REPORT.md); typecheck 0 errors, **1169 tests pass / 31 skipped with reasons / 0 fail**, build OK |
-| 2B | DingTalk source: capability spike and implementation design | ✅ design only — [docs/DINGTALK-SPIKE.md](docs/DINGTALK-SPIKE.md); no product code yet |
-| 3 | Windows operations manual, store-listing prerequisites, DSH 0.3.0 panel verification | ✅ [docs/009-windows.md](docs/009-windows.md), [docs/DETAIL.md](docs/DETAIL.md), [COMPATIBILITY.md](COMPATIBILITY.md) |
+| 2B | DingTalk source: capability spike and implementation design | ✅ [docs/DINGTALK-SPIKE.md](docs/DINGTALK-SPIKE.md); product code landed in the dingtalk phase below |
+| 3 (dingtalk) | DingTalk source MVP: event-stream consumption with payload enrichment, backfill + thread-poll loops, allow-list membership sync, idempotent threaded replies, worker skill, 26 tests | ✅ [PHASE3-DINGTALK-REPORT.md](PHASE3-DINGTALK-REPORT.md); ships `disabled: true`, tests make zero real `dws` calls; real-login integration pending |
+| 3 (docs) | Windows operations manual, store-listing prerequisites, DSH 0.3.0 panel verification | ✅ [docs/009-windows.md](docs/009-windows.md), [docs/DETAIL.md](docs/DETAIL.md), [COMPATIBILITY.md](COMPATIBILITY.md) |
+| 4 | Integration: DingTalk wiring (resources/locales/skill chain), npm publish fields, store prerequisites; panel browser render verified with screenshot | ✅ [PHASE4-INTEGRATION-REPORT.md](PHASE4-INTEGRATION-REPORT.md); full suite **1195 pass / 31 skipped / 0 fail** |
 
 Verified on **Windows 11 with Node 22.16 and DeepSeek Harness 0.3.0-rc.1**; the compatibility evidence, test matrix and known limits live in [COMPATIBILITY.md](COMPATIBILITY.md).
 
@@ -22,7 +26,7 @@ Verified on **Windows 11 with Node 22.16 and DeepSeek Harness 0.3.0-rc.1**; the 
 Two features differentiate this fork from the upstream prototype:
 
 - **Native Windows support** — *usable since Phase 2A*. The upstream assumes a POSIX host; this fork runs natively on Windows 11: a cross-platform Node service runner (`scripts/dsh-superagent-plus.mjs`: start/stop/status/restart, logs, stop marker, API health check, the same four exit codes), `.cmd` command shims, platform-aware setup probes and path schemas, `pwsh`/`powershell` prepare commands, and platform-gated tests. Requires Node 22.16+/24+ and git 2.32+ (Git for Windows); tmux and Python are no longer required on either platform. Day-to-day Windows operation — service script, shims, setup/prepare, Task Scheduler hourly check, sandbox limits and troubleshooting — is in [docs/009-windows.md](docs/009-windows.md); the porting design and the environment workarounds for the toolchain are in [docs/PORTING-Windows.md](docs/PORTING-Windows.md).
-- **Optional DingTalk source** — *roadmap*. Alongside the existing GitHub and Feishu sources, an optional DingTalk source would let the team request work from DingTalk chats, following the same Source plugin architecture documented in [docs/008-cookbook.md](docs/008-cookbook.md). The spike in [docs/DINGTALK-SPIKE.md](docs/DINGTALK-SPIKE.md) probed the `dws` CLI read-only and concluded: of the cookbook's eleven steps, **8 are ready, 3 are partial (event payload fields, trigger identity, channel send), none are missing**; the recommended architecture is **Plan A — a dedicated DingTalk user account in its own `DWS_CONFIG_DIR`, with an event stream as the primary trigger and polling as the fallback**, keeping the bot identity only as a future switch once `dws` provides bot events, idempotent sends and thread writes. Implementation has not started.
+- **Optional DingTalk source** — *implemented in phase 3, disabled by default*. Alongside the existing GitHub and Feishu sources, the DingTalk source lets the team request work from DingTalk chats, following the same Source plugin architecture documented in [docs/008-cookbook.md](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/008-cookbook.md). The spike in [docs/DINGTALK-SPIKE.md](docs/DINGTALK-SPIKE.md) probed the `dws` CLI read-only (11 cookbook steps: 8 ready, 3 partial, 0 missing) and chose **Plan A — a dedicated DingTalk user account in its own `DWS_CONFIG_DIR`, with an event stream as the primary trigger and polling as the fallback**, keeping the bot identity only as a future switch once `dws` provides bot events, idempotent sends and thread writes. The implementation ([PHASE3-DINGTALK-REPORT.md](PHASE3-DINGTALK-REPORT.md)) delivers event consumption with payload enrichment, backfill and thread-poll loops, allow-list membership sync, idempotent threaded replies and a worker skill, covered by 26 tests that make **zero real `dws` calls**; the source ships disabled and awaits a real `dws` login integration (deployment-time).
 
 ## Install
 
