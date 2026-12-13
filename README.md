@@ -1,5 +1,7 @@
 # dsh-superagent-plus
 
+[简体中文](README.zh.md)
+
 > **Enhanced fork of [`deepseek-ai/dsh-superagent-prototype`](https://github.com/deepseek-ai/dsh-superagent-prototype)** (MIT, see [LICENSE](LICENSE) for the original copyright line). The upstream is a **research prototype for reference only, not an official DeepSeek product** — treat it as research code, review and adapt it before using it in your own environment. This fork keeps that disclaimer: see the upstream README for the full text.
 
 dsh-superagent-plus is a proactive coding agent for one GitHub repository, packaged as a bundle for [DeepSeek Harness](https://www.deepseek.com/en/harness/). It listens to GitHub and, optionally, Feishu. When someone allowed asks the agent for work, it opens a work item, works on it in its own agent session and directory, and answers in the original conversation, for example with a pull request. A web panel shows what needs a person.
