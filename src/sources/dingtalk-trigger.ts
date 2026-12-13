@@ -91,6 +91,12 @@ export interface DingtalkPage {
   messages?: unknown[] | null; replies?: unknown[] | null; items?: unknown[] | null
   complete?: boolean | null; hasMore?: boolean | null; nextPage?: unknown; nextCursor?: unknown; failures?: unknown[] | null
 }
+/** A page as the read commands answer it: the three name their message array differently and carry their own ledger. */
+export const DingtalkPageSchema = z.looseObject({
+  messages: z.array(z.unknown()).nullish(), replies: z.array(z.unknown()).nullish(), items: z.array(z.unknown()).nullish(),
+  complete: z.boolean().nullish(), hasMore: z.boolean().nullish(), nextPage: z.unknown().nullish(),
+  nextCursor: z.unknown().nullish(), failures: z.array(z.unknown()).nullish(),
+})
 /** The messages of a page: `+chat-messages` and `+messages-mget` answer `messages`, `+thread-replies` may answer `replies`. */
 export const pageMessages = (page: DingtalkPage): unknown[] => page.messages ?? page.replies ?? page.items ?? []
 /** The continuation of a paged read, whichever shape the command reports it in. */

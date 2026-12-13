@@ -379,6 +379,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/sources/dingtalk-trigger.ts` | DingTalk messages as Triggers, by one rule for live events, history pages and topic pages, with the `dingtalk/` addresses and message times |
 | `src/sources/dingtalk-loops.ts` | The DingTalk loops: the event consumer, conversation history recovery and polling of subscribed topics |
 | `src/sources/dingtalk-channel.ts` | The DingTalk Channel: idempotent replies under the source message, the robot route's local receipts, `sent` or `gone`, and links |
+| `src/sources/dingtalk-read.ts` | The `dingtalk/` reads of a Trigger's message, the message it answers, its topic and the chat around it, and `dingtalkThreadContext`, which gives them to assessments |
 | `src/client/index.tsx` | The client plugin entry: the sidebar entry, the main panel and the page in DeepSeek Harness's Plugin Manager |
 | `src/client/app.tsx` | The panel: header, search, glossary, tabs and the page of the current route |
 | `src/client/provider.tsx` | What every page reads from its host: copy, calls, navigation, notices, the state poll, and `restart`, which reads the state quickly while dsh-superagent-plus restarts |
@@ -414,6 +415,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/registry.spec.ts` | `SourceRegistry`: instances, validation, Policy parts, Channels and Thread context |
 | `tests/sources.spec.ts` | The Feishu and GitHub Sources on a `SourceContext`: translation, polls and read positions, the pull request rules, health |
 | `tests/dingtalk.spec.ts` | The DingTalk Source: translation and scope, history recovery and its cursor, the Channel's replies and the robot route, the Policy's sync and rows, the execution environment, and the event consumer on a scripted child |
+| `tests/dingtalk-read.spec.ts` | The DingTalk reads: the source message and the message it answers, topic pages with their cursors, the chat around a message by time, and the context an assessment starts from |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |
 | `tests/feishu-read.spec.ts`, `tests/github-read.spec.ts` | Feishu and GitHub reads |
 | `tests/admission-context.spec.ts`, `tests/feishu-image.spec.ts` | The Thread window of assessments, and Feishu image reads |

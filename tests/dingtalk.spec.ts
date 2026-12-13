@@ -13,7 +13,8 @@ import { HealthBoard } from '../src/infra/health.ts'
 import { KV } from '../src/kv.ts'
 import { useDingtalkConfig } from '../src/sources/dingtalk-cli.ts'
 import { dingtalkLink, sendDingtalk, sentReceipts } from '../src/sources/dingtalk-channel.ts'
-import { backfillChat, consumerRetry, ingest, runDingtalk, type EventChild, type SpawnConsumer } from '../src/sources/dingtalk-loops.ts'
+import { backfillChat, consumerRetry, ingest, refreshChatNames, runDingtalk, type EventChild, type SpawnConsumer }
+  from '../src/sources/dingtalk-loops.ts'
 import { DIRECT_EVENT, MENTION_EVENT, dingtalkRef, dingtalkTime, dingtalkTrigger, dingtalkTriggerId }
   from '../src/sources/dingtalk-trigger.ts'
 import { apply as applyDingtalk, dingtalkKind } from '../src/sources/dingtalk.ts'
@@ -194,6 +195,22 @@ describe('dingtalk source', () => {
       .toEqual({ DSH_SUPERAGENT_DINGTALK_IDENTITY: 'corp:user', DSH_SUPERAGENT_DINGTALK_CHAT: 'oc_team' })
     expect(environment.values({ deployment, config: config(), trigger: undefined }))
       .toEqual({ DSH_SUPERAGENT_DINGTALK_IDENTITY: '', DSH_SUPERAGENT_DINGTALK_CHAT: '' })
+  })
+  it('refreshes the names of the joined chats, and reads a message id out of a query', async () => {
+    const h = host()
+    dws(h, args => args[1] === '+my-groups'
+      ? { groups: [{ openConversationId: 'oc_team', name: '项目群' }, { conversationId: 'oc_obs', title: '观察群' },
+        { openConversationId: 'oc_unnamed' }], complete: true, hasMore: false }
+      : { messages: [], complete: true, hasMore: false })
+    expect(await refreshChatNames(h.ctx)).toEqual({ oc_team: '项目群', oc_obs: '观察群' })
+    expect(h.store.get(KV.sources.labels('dingtalk'))).toEqual({ oc_team: '项目群', oc_obs: '观察群' })
+    expect(dingtalkKind.find!('see om_ABC123def456 and abc123')).toEqual({ threads: [], terms: ['om_ABC123def456'] })
+    const quoted = dingtalkTrigger({ message_id: 'om_1', conversation_id: 'oc_team', create_time: '1',
+      quoted_message: { message_id: 'om_parent' } })!
+    expect(dingtalkKind.repliesTo!(quoted)).toBe(key('dingtalk', 'om_parent'))
+    expect(dingtalkKind.repliesTo!(dingtalkTrigger({ message_id: 'om_2', conversation_id: 'oc_team', create_time: '1' })!))
+      .toBeUndefined()
+    h.store.close()
   })
 })
 

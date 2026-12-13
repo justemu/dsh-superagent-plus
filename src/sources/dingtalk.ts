@@ -4,8 +4,9 @@ import { z } from 'zod'
 import { validItems } from '../infra/commands.ts'
 import { dingtalkLink, sendDingtalk } from './dingtalk-channel.ts'
 import { dws, useDingtalkConfig } from './dingtalk-cli.ts'
-import { runDingtalk } from './dingtalk-loops.ts'
-import { SOURCE } from './dingtalk-trigger.ts'
+import { refreshChatNames, runDingtalk } from './dingtalk-loops.ts'
+import { dingtalkThreadContext } from './dingtalk-read.ts'
+import { SOURCE, dingtalkTriggerId } from './dingtalk-trigger.ts'
 import { sourceContext } from './host.ts'
 import type { Localized, SourceKind } from './kind.ts'
 import type { SourceRegistry } from './registry.ts'
@@ -51,6 +52,7 @@ function membersOf(page: z.infer<typeof MembersSchema>): { id: string; name?: st
 
 export const dingtalkKind: SourceKind<DingtalkConfig> = {
   kind: SOURCE,
+  refreshLabels: (host, signal) => refreshChatNames(sourceContext(host, dingtalkKind), signal),
   title: { zh: '钉钉', en: 'DingTalk' },
   description: { zh: '接收下列群和私聊中发给专用账号的消息，补收会话历史并轮询订阅的线程。',
     en: 'Receives messages to the dedicated account in these chats and direct messages, recovers conversation history and polls subscribed Threads.' },
@@ -117,6 +119,11 @@ export const dingtalkKind: SourceKind<DingtalkConfig> = {
     },
     send: sendDingtalk, link: dingtalkLink,
   },
+  threadContext: dingtalkThreadContext,
+  // A message id in the query, such as one pasted from a conversation, searches the Triggers that carry it.
+  find: query => ({ threads: [], terms: [...new Set(query.match(/\b[A-Za-z0-9][A-Za-z0-9_-]{11,}\b/g) ?? [])] }),
+  // A message's Trigger is named after the message, so the one it answers is named after the message it quoted.
+  repliesTo: trigger => typeof trigger.meta.parentId === 'string' ? dingtalkTriggerId(trigger.meta.parentId) : undefined,
   policy: {
     unnamed: { person: { zh: '钉钉用户', en: 'DingTalk user' }, bot: { zh: '钉钉机器人', en: 'DingTalk bot' } },
     schema: z.object({

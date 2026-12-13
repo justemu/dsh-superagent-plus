@@ -7,9 +7,9 @@ import { threadKey, type Thread, type Trigger } from '../core/index.ts'
 import { validItems, type Tally } from '../infra/commands.ts'
 import { KV } from '../kv.ts'
 import { dws, useDingtalkConfig } from './dingtalk-cli.ts'
-import { DIRECT_EVENT, MENTION_EVENT, DingtalkEventSchema, DingtalkMessageSchema, dingtalkHuman, dingtalkRef,
-  dingtalkTrigger, historyEvent, pageMessages, pageToken, SOURCE, type DingtalkEvent, type DingtalkEnrichment,
-  type DingtalkPage, type DingtalkRef } from './dingtalk-trigger.ts'
+import { DIRECT_EVENT, MENTION_EVENT, DingtalkEventSchema, DingtalkMessageSchema, DingtalkPageSchema, dingtalkHuman,
+  dingtalkRef, dingtalkTrigger, historyEvent, pageMessages, pageToken, SOURCE, type DingtalkEvent,
+  type DingtalkEnrichment, type DingtalkPage, type DingtalkRef } from './dingtalk-trigger.ts'
 import { health, type SourceContext } from './host.ts'
 import { cursorAt, polled, pollThreads as pollEach } from './poll.ts'
 import type { DingtalkConfig } from './dingtalk.ts'
@@ -28,19 +28,13 @@ const spawnConsumer: SpawnConsumer = (command, args, env) => spawn(command, args
 
 /** Runs every loop of the Source; a failure that escapes one becomes its health entry instead of an unhandled rejection. */
 export const runDingtalk = (ctx: SourceContext, signal: AbortSignal, spawnImpl: SpawnConsumer = spawnConsumer): Promise<unknown> =>
-  Promise.allSettled([watch(ctx, signal, spawnImpl), backfillLoop(ctx, signal)]).then(results => {
+  Promise.allSettled([watch(ctx, signal, spawnImpl), backfillLoop(ctx, signal), chatNamesLoop(ctx, signal)]).then(results => {
     const failed = results.find(result => result.status === 'rejected')
     if (failed && failed.status === 'rejected' && !signal.aborted) {
       ctx.report('dingtalk', { state: 'error', detail: String(failed.reason) })
     }
     return results
   })
-/** A page as the read commands answer it: the three name their message array differently and carry their own ledger. */
-const DingtalkPageSchema = z.looseObject({
-  messages: z.array(z.unknown()).nullish(), replies: z.array(z.unknown()).nullish(), items: z.array(z.unknown()).nullish(),
-  complete: z.boolean().nullish(), hasMore: z.boolean().nullish(), nextPage: z.unknown().nullish(),
-  nextCursor: z.unknown().nullish(), failures: z.array(z.unknown()).nullish(),
-})
 const enabled = (ctx: SourceContext): DingtalkConfig | undefined => ctx.config<DingtalkConfig>(SOURCE)
 /** Whether the event stream should run for this configuration: a degraded deployment and a polling deployment both wait. */
 const streaming = (config: DingtalkConfig): boolean => config.listenMode === 'events' && config.identity === 'user'
@@ -60,6 +54,39 @@ async function receive(ctx: SourceContext, trigger: Trigger): Promise<void> {
   const name = ctx.state.get(KV.sources.labels(SOURCE))?.[conversationId] ?? conversationId
   const chat = trigger.meta.direct === true ? { value: { zh: '私聊', en: 'Direct message' } } : { value: name }
   for (const ref of trigger.threads) ctx.threads.describe(threadKey(ref), { facts: { chat } })
+}
+
+/** One joined chat as `+my-groups` projects it; which names the projection gives the id and the title is a verification item. */
+const GroupSchema = z.looseObject({
+  openConversationId: z.string().nullish(), conversationId: z.string().nullish(), id: z.string().nullish(),
+  name: z.string().nullish(), title: z.string().nullish(), groupName: z.string().nullish(),
+})
+/** Refreshes the map of joined chats (`openConversationId -> name`); throws on failure so the stored list stays intact. */
+export async function refreshChatNames(ctx: SourceContext, signal?: AbortSignal): Promise<Record<string, string>> {
+  const config = ctx.config<DingtalkConfig>(SOURCE)
+  if (!config) throw new Error('The DingTalk Source is off')
+  const page = z.looseObject({ groups: z.array(z.unknown()).nullish() })
+    .parse(await dws(ctx, config, ['chat', '+my-groups', '--page-all', '--page-limit', '500'], signal))
+  const names: Record<string, string> = {}
+  for (const group of validItems(GroupSchema, page.groups ?? [])) {
+    const id = group.openConversationId ?? group.conversationId ?? group.id
+    const name = group.name ?? group.title ?? group.groupName
+    if (id && name) names[id] = name
+  }
+  ctx.state.set(KV.sources.labels(SOURCE), names)
+  return names
+}
+/** Rereads the chat list every minute independently of history recovery, whose rounds can take much longer. */
+async function chatNamesLoop(ctx: SourceContext, signal: AbortSignal): Promise<void> {
+  await ctx.ready
+  if (!available(ctx)) return
+  while (!signal.aborted) {
+    if (enabled(ctx)) {
+      try { await refreshChatNames(ctx, signal) }
+      catch { /* Names are a display aid; the stored list stays until a later read succeeds. */ }
+    }
+    await delay(60_000, undefined, { signal }).catch(() => {})
+  }
 }
 
 /** Runs the live event consumer only while the Source listens to events; turning it off stops the consumer within five seconds. */
