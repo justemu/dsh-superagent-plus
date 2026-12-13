@@ -24,7 +24,19 @@ command -v lark-cli
 grep -l -E 'id: dsh-superagent-plus\b' "${DSH_HOME:-$HOME/.dsh}"/profiles/*/cordis.patch.yml 2>/dev/null
 ```
 
-- **Prerequisites:** Node.js 22.19+ or 24+, pnpm, git 2.32+, tmux, Python 3.8+, GitHub CLI 2.48+, and DSH within the `engines.dsh` range of `package.json`. A missing one becomes an item of the plan, not a question. DSH also needs a model provider; if the operator has never run DSH with a model, configuring one is an operator step.
+On Windows, run the same probe in PowerShell; tmux and Python do not exist there and are not required:
+
+```powershell
+node -v; pnpm -v; git --version; gh --version | Select-Object -First 1; dsh --version
+gh api user --jq .login
+(Get-Command lark-cli -ErrorAction SilentlyContinue).Source
+$dshHome = if ($env:DSH_HOME) { $env:DSH_HOME } else { Join-Path $env:USERPROFILE '.dsh' }
+Get-ChildItem -Path "$dshHome\profiles\*\cordis.patch.yml" -ErrorAction SilentlyContinue | Select-String -Pattern 'id: dsh-superagent-plus\b' -List | ForEach-Object Path
+```
+
+`$env:DSH_HOME` falls back to `$env:USERPROFILE\.dsh` when unset (the fourth line above applies that fallback); the last line lists profiles that already carry this bundle, the equivalent of the `grep` above. The rest of this file — questions, plan, execute, verify — is the same on Windows; only the shell syntax of the commands you run there differs, and the agent CLI wrappers are `.cmd` files (see [docs/006-deployment.md](docs/006-deployment.md) and [docs/009-windows.md](docs/009-windows.md)).
+
+- **Prerequisites:** Node.js 22.19+ or 24+, pnpm, git 2.32+, tmux, Python 3.8+, GitHub CLI 2.48+, and DSH within the `engines.dsh` range of `package.json`. On Windows, drop tmux and Python — the Node service script replaces both — and require PowerShell 5.1 or later instead. A missing one becomes an item of the plan, not a question. DSH also needs a model provider; if the operator has never run DSH with a model, configuring one is an operator step.
 - **Operator login:** the `gh api user` result is the operator's own GitHub login, used as the recommendation in question 5.
 - **Existing profile:** a profile with a `dsh-superagent-plus` entry is an earlier setup: ask whether to continue it, keep its configuration, and read Upgrade in `docs/006-deployment.md`.
 

@@ -20,7 +20,7 @@ Both presets run with `danger-full-access` as the operator's OS user and read me
 
 ## Prerequisites
 
-- Node.js 22.19+ or 24+, pnpm, git 2.32+, and tmux on POSIX (Windows starts the service as a detached background process instead). The service script is Node itself; Python is not required.
+- Node.js 22.19+ or 24+, pnpm, git 2.32+, and tmux on POSIX (Windows starts the service as a detached background process instead). The service script is Node itself; Python is not required. On Windows, PowerShell 5.1 is built in and enough to run the service; PowerShell 7 (`pwsh`) is recommended so prepare commands can chain with `&&`.
 - GitHub CLI (`gh`) 2.48 or later. Source CLI fields must point to `gh` or `lark-cli` wrappers; the host relies on their subcommands and output formats.
 - A repository on github.com; GitHub Enterprise Server is not supported. To create a checkout per Ticket, keep a local clone from which the prepare command can add worktrees. Install `git-lfs` if that repository uses Git LFS.
 - A model provider configured for DeepSeek Harness. dsh-superagent-plus uses the profile's default model unless the Eval or Execution settings name another.
@@ -45,6 +45,32 @@ Both presets run with `danger-full-access` as the operator's OS user and read me
    ```
 
    Sign in as the agent account; the last command prints its login. dsh-superagent-plus reads the login the same way.
+
+### Windows: agent CLI wrappers
+
+On Windows the same wrappers are `.cmd` files: the setup probe resolves a command name through `PATHEXT` and accepts an absolute path to a `.cmd`, and no execute bit exists. Put them in a directory on `PATH`.
+
+```bat
+@echo off
+rem agent GitHub CLI - own credentials, own config directory
+setlocal
+set "GH_CONFIG_DIR=%USERPROFILE%\.config\gh-agent"
+"C:\Program Files\GitHub CLI\gh.exe" %*
+exit /b %ERRORLEVEL%
+```
+
+Save as `gh-agent.cmd`, then run `gh-agent auth login` and `gh-agent api user --jq .login` in PowerShell or `cmd`. For the Feishu bot, save the same shape as `lark-bot.cmd`:
+
+```bat
+@echo off
+rem Feishu bot CLI - bot-only configuration directory
+setlocal
+set "LARKSUITE_CLI_CONFIG_DIR=%USERPROFILE%\.lark-cli-dsh-superagent-plus"
+lark-cli %*
+exit /b %ERRORLEVEL%
+```
+
+Keep the wrapper's own directory off the worker's command list: the shims dsh-superagent-plus writes into `<stateDir>/worker-bin` already remove that directory from `PATH` before they run the wrapper, so a wrapper that resolves `gh` by name reaches the real binary. Prefer an absolute path to the real `gh.exe` (as above) when in doubt. See `docs/009-windows.md` §3 for the shim mechanism.
 
 ### Feishu bot (optional)
 
@@ -86,6 +112,24 @@ The fourth command creates `~/.dsh/profiles/superagent` from the DeepSeek Harnes
 
 Run the profile-creation command only for a new installation. If the profile already exists, that command replaces it and deletes its `cordis.patch.yml`, including machine configuration. Do not use it for upgrades.
 
+### Windows
+
+The same block runs in PowerShell (`cmd.exe` also works; join the lines with `&` instead of `&&`):
+
+```powershell
+npm install -g @deepseek-ai/dsh@0.2.1-rc.3
+git clone <this repository> dsh-superagent-plus; cd dsh-superagent-plus
+pnpm install; pnpm build
+dsh superagent --from-default-profile web --dump-config | Out-Null
+dsh plugin --profile superagent add "link:$PWD"
+```
+
+- **No tmux and no Python** are required on Windows: the service script is Node itself and starts the service as a detached background process (`docs/009-windows.md`).
+- `$PWD` is the checkout path in PowerShell; in `cmd.exe` write `link:%CD%`.
+- `DSH_HOME` relocates `~/.dsh`, whose default Windows location is `%USERPROFILE%\.dsh`.
+- Any version inside `engines.dsh` works; this fork's Windows path is verified on `0.3.0-rc.1` as well — see `COMPATIBILITY.md` at the repository root.
+- `pnpm install` on Windows may need the `.npmrc` of this repository (cache and store inside the checkout) when `AppData` is not writable; see `docs/PORTING-Windows.md` §8.
+
 ## Machine configuration
 
 Copy [examples/profile.cordis.patch.yml](../examples/profile.cordis.patch.yml) to `~/.dsh/profiles/superagent/cordis.patch.yml`, replacing that file, and replace every `<placeholder>`. For Feishu, also enable the `dsh-superagent-plus-feishu` entry there. The `webserver` entry sets the panel's port.
@@ -103,6 +147,17 @@ After the first start, edit machine limits in **Settings → Deployment** or the
 node scripts/dsh-superagent-plus.mjs start
 node scripts/dsh-superagent-plus.mjs status
 ```
+
+On Windows the commands are identical (PowerShell or `cmd.exe`):
+
+```powershell
+node scripts\dsh-superagent-plus.mjs start
+node scripts\dsh-superagent-plus.mjs status
+node scripts\dsh-superagent-plus.mjs stop
+node scripts\dsh-superagent-plus.mjs restart
+```
+
+`--profile`, `--url`, `--timeout`, `--stop-timeout`, `--respect-stop` and the four exit codes are the same on both platforms; the Windows-specific process handling, log and control files, and its failure modes are described in `docs/009-windows.md` §2.
 
 `start` runs `dsh --profile superagent` in tmux session `dsh-superagent-plus`, or `dsh-<profile>` for another profile; on Windows it starts the service as a detached background process instead, writing the same log file. It waits up to one minute for the runtime to become ready or report a setup requirement. On a first run it prints the missing setup information. It refuses duplicate instances, including ones started outside this script.
 
@@ -140,6 +195,8 @@ Check dsh-superagent-plus: run `node scripts/dsh-superagent-plus.mjs --profile s
 
 `--respect-stop` preserves an intentional stop. Only `stop` writes the marker; `start` clears it. `restart` writes no marker, so the check can recover a restart whose shutdown timed out.
 
+The prompt above is platform-independent: DSH's schedule runs it in either profile. On Windows, where the check may instead live in Task Scheduler, `docs/009-windows.md` §5 gives a `schtasks` example and an equivalent `sp-check.cmd`.
+
 ## Settings
 
 Setup must succeed before polling or work starts. Overview lists missing requirements and links to their settings. A settings change runs setup again. If you fix something outside the application, such as CLI authentication, choose **Check again**.
@@ -153,6 +210,14 @@ Setup must succeed before polling or work starts. Overview lists missing require
    git -C /home/me/src/widgets worktree add -b "agent/$DSH_SUPERAGENT_NAME" "$DSH_SUPERAGENT_DIR" "refs/dsh-superagent-plus/$DSH_SUPERAGENT_TICKET"
    ```
 
+   On Windows the prepare command runs in PowerShell — `pwsh` 7 when it is installed, otherwise Windows PowerShell 5.1, otherwise `cmd` (`docs/009-windows.md` §4.2) — so write it in that shell's syntax. The same two steps, valid on both PowerShell versions:
+
+   ```powershell
+   $head = if ($env:DSH_SUPERAGENT_GITHUB_PR_HEAD) { $env:DSH_SUPERAGENT_GITHUB_PR_HEAD } else { 'HEAD' }; git -C C:\src\widgets fetch --no-tags "https://github.com/$env:DSH_SUPERAGENT_GITHUB_REPOSITORY.git" "${head}:refs/dsh-superagent-plus/$env:DSH_SUPERAGENT_TICKET"; if ($LASTEXITCODE -ne 0) { exit 1 }; git -C C:\src\widgets worktree add -b "agent/$env:DSH_SUPERAGENT_NAME" "$env:DSH_SUPERAGENT_DIR" "refs/dsh-superagent-plus/$env:DSH_SUPERAGENT_TICKET"
+   ```
+
+   Environment variables read as `$env:NAME` instead of `$NAME`, and the shell's `${VAR:-HEAD}` default has no equivalent, hence the first statement. `&&` chains are fine under PowerShell 7 and `cmd.exe`; Windows PowerShell 5.1 rejects them.
+
    List personal CLIs, such as one signed in to your own account, as blocked commands.
 4. **Prompts.** Set the team sections: the GitHub disclosure line, review bots, the commit author and the auto-merge condition.
 
@@ -161,6 +226,8 @@ Setup must succeed before polling or work starts. Overview lists missing require
 The panel uses a local HTTP API that agents can also call. `SETUP.md` uses it to save settings, and the service script reads `GET state`.
 
 Send requests to `http://127.0.0.1:<port>/orchestrator/api/` with `x-orchestrator-request: 1`. The host must be `127.0.0.1:<port>` or `localhost:<port>`. Missing headers or an `Origin` from another site receive 403.
+
+On DeepSeek Harness 0.3.0 and later this route is registered for anonymous loopback admission, so the service script, `curl` probes and agents keep working without a session token; 0.2.x ignores that registration and behaves as before. The web UI is separate: 0.3.0 asks for the `?token=` that appears in the startup URL, and the service script's health check does not need it.
 
 API saves have the panel's permissions. They can change execution environment and setup account fields, unlike saves made through the main Session's tools.
 
@@ -221,7 +288,7 @@ Setup verifies the GitHub repository and the agent's push access, writes the wor
 
 The process environment that setup writes:
 
-- **Command shims** in `<stateDir>/worker-bin`, first on `PATH`: `gh` runs the agent's CLI; `lark-cli` runs the bot's CLI; blocked commands fail. A shim removes its own directory from `PATH` before it runs its target.
+- **Command shims** in `<stateDir>/worker-bin`, first on `PATH`: `gh` runs the agent's CLI; `lark-cli` runs the bot's CLI; blocked commands fail. A shim removes its own directory from `PATH` before it runs its target. On Windows each shim is a `.cmd` file found through `PATHEXT`; `docs/009-windows.md` §3 shows its shape and why the directory is removed.
 - **git configuration** in `<stateDir>/worker-gitconfig`: replaces the operator's global and system git configuration. It selects the agent CLI as the github.com credential helper, rewrites GitHub SSH addresses to HTTPS and defines Git LFS filters. Personal git settings such as an HTTP proxy do not apply. No commit identity is set here, git never prompts for credentials, and `GH_TOKEN` and `GITHUB_TOKEN` are removed.
 
 A file in `worker-bin` or `worker-gitconfig` that dsh-superagent-plus did not write stops setup. A Ticket directory inside a git repository whose own configuration adds credentials fails the Ticket.
