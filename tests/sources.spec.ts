@@ -1096,12 +1096,12 @@ describe('feishu event consumer', () => {
     // The ready line (stderr) and the event lines (stdout) arrive on separate streams whose relative
     // order varies by Node version, so assert the malformed line was REPORTED rather than pinning
     // whichever health state happens to land last.
-    const reported = vi.spyOn(ctx, 'report').mock.calls.map(([, value]) => value)
+    const reported = vi.spyOn(ctx, 'report')
     running = runFeishu(ctx, controller.signal)
     await vi.waitFor(() => expect(store.triggers.get(feishuTriggerId('om_3'))).toBeDefined(), until)
     expect(['om_1', 'om_2'].map(id => store.triggers.get(feishuTriggerId(id))?.meta.direct)).toEqual([false, true])
     expect(store.get(KV.feishu.chats)).toEqual({ oc_group: false, oc_dm: true })
-    expect(reported.some(value => value.state === 'error' && String(value.detail).includes('JSON'))).toBe(true)
+    expect(reported.mock.calls.some(([, value]) => value.state === 'error' && String(value.detail).includes('JSON'))).toBe(true)
     controller.abort(); await running; store.close()
   }, 20_000)
   runsConsumer('drops the events it reads once the Source is off', async () => {
