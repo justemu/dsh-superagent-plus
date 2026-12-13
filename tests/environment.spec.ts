@@ -93,9 +93,10 @@ describe('agent git configuration', () => {
     await git('init', '-q', 'repo')
     await exec('git', ['-C', 'repo', 'remote', 'add', 'origin', 'git@github.com:acme/widgets.git'], { cwd: dir, env })
     expect(await git('-C', 'repo', 'remote', 'get-url', '--push', 'origin')).toBe('https://github.com/acme/widgets.git')
-    // Newer git quotes a file: origin path that contains backslashes; older git prints it bare (runner vs local).
+    // Newer git quotes a file: origin path that contains backslashes and escapes each as \\; older git prints it bare.
     const origin = await git('config', '--show-origin', '--get-all', 'credential.https://github.com.helper')
-    expect(origin.replace(/^file:"([^"]+)"(\t)/, 'file:$1$2')).toBe(`file:${workerGitConfig(dir)}\t${credentialHelper('/opt/agent tools/gh')}`)
+    expect(origin.replace(/^file:"(.+)"(\t)/, (_match: string, quoted: string, tab: string) =>
+      `file:${quoted.replace(/\\([\\"])/g, '$1')}${tab}`)).toBe(`file:${workerGitConfig(dir)}\t${credentialHelper('/opt/agent tools/gh')}`)
     expect(await git('config', '--get-all', 'credential.helper')).toBe('')
     await expect(git('config', 'commit.gpgsign')).rejects.toThrow()
     await expect(git('config', 'core.abbrev')).rejects.toThrow()

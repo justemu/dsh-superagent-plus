@@ -1092,12 +1092,16 @@ describe('feishu event consumer', () => {
   runsConsumer('takes in the event lines it reads, records each chat as direct or not, and reports a malformed line without stopping', async () => {
     writeFileSync(join(dir, 'events'), [event('om_1', 'oc_group', 'group'), event('om_2', 'oc_dm', 'p2p'), 'not json',
       event('om_3', 'oc_group', 'group')].join('\n') + '\n')
-    const { ctx, health, store } = consumerSource(cli('events'))
+    const { ctx, store } = consumerSource(cli('events'))
+    // The ready line (stderr) and the event lines (stdout) arrive on separate streams whose relative
+    // order varies by Node version, so assert the malformed line was REPORTED rather than pinning
+    // whichever health state happens to land last.
+    const reported = vi.spyOn(ctx, 'report').mock.calls.map(([, value]) => value)
     running = runFeishu(ctx, controller.signal)
     await vi.waitFor(() => expect(store.triggers.get(feishuTriggerId('om_3'))).toBeDefined(), until)
     expect(['om_1', 'om_2'].map(id => store.triggers.get(feishuTriggerId(id))?.meta.direct)).toEqual([false, true])
     expect(store.get(KV.feishu.chats)).toEqual({ oc_group: false, oc_dm: true })
-    expect(health.feishu).toMatchObject({ state: 'error', detail: expect.stringContaining('JSON') })
+    expect(reported.some(value => value.state === 'error' && String(value.detail).includes('JSON'))).toBe(true)
     controller.abort(); await running; store.close()
   }, 20_000)
   runsConsumer('drops the events it reads once the Source is off', async () => {
