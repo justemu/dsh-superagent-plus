@@ -55,15 +55,16 @@ dsh sa-plus-test --no-open          # panel on 127.0.0.1:3099
 
 Delete `.cache\dsh-home` afterwards to remove every trace.
 
-### From the store (placeholder)
+### From the store
 
-Not published yet. Once the package is on npm, this becomes the install path:
+- **Prebuilt tarball — available now** (v0.1.0 release asset, no build step):
 
-```sh
-dsh plugin add dsh-superagent-plus     # takes effect after the npm release
-```
+  ```sh
+  dsh plugin add https://github.com/justemu/dsh-superagent-plus/releases/download/v0.1.0/dsh-superagent-plus-0.1.0.tgz
+  ```
 
-Until then install from this checkout with `link:` as above. Store prerequisites and the pending `package.json` changes are tracked in [PHASE3-DOCS-REPORT.md](PHASE3-DOCS-REPORT.md).
+- **npm (preferred)**: `dsh plugin add dsh-superagent-plus` — takes effect once the package is published (publish in progress). Note pnpm resolves to versions at least 24h old, so right after the first publish name the version explicitly: `dsh plugin add dsh-superagent-plus@0.1.0`.
+- Until either is used, install from this checkout with `link:` as above. Store prerequisites are tracked in [PHASE3-DOCS-REPORT.md](PHASE3-DOCS-REPORT.md).
 
 ### Set it up with an agent
 
