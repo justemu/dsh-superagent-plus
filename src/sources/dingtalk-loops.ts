@@ -256,8 +256,9 @@ async function backfillLoop(ctx: SourceContext, signal: AbortSignal): Promise<vo
     if (!signal.aborted) ctx.report('dingtalk-history', errors.length
       ? { state: 'error', detail: errors.join('\n') }
       : { state: 'ready', detail: `Configured chats and known direct chats recovered${skipped}`, at: new Date().toISOString() })
-    // A polling deployment reads at its own interval; an event stream only needs the slower recovery of what it missed.
-    const wait = config.listenMode === 'poll' ? config.pollSeconds * 1000 : 60_000
+    // A polling deployment, and the robot route without an event stream, read at their own interval; an event stream only
+    // needs the slower recovery of what it missed.
+    const wait = config.listenMode === 'poll' || config.identity === 'robot' ? config.pollSeconds * 1000 : 60_000
     await delay(wait, undefined, { signal }).catch(() => {})
   }
 }

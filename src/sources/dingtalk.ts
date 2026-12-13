@@ -194,11 +194,22 @@ export const dingtalkKind: SourceKind<DingtalkConfig> = {
       { key: 'DSH_SUPERAGENT_DINGTALK_CHAT', description: {
         zh: '接下工单的钉钉会话 openConversationId；非钉钉工单为空',
         en: 'openConversationId of the DingTalk conversation that started the ticket; empty when the ticket did not start on DingTalk' } },
+      { key: 'DSH_SUPERAGENT_DINGTALK_DWS', description: {
+        zh: '本源调用钉钉的 dws 命令；非钉钉工单为空',
+        en: 'The dws command this Source calls DingTalk with; empty when the ticket did not start on DingTalk' } },
+      { key: 'DSH_SUPERAGENT_DINGTALK_CONFIG_DIR', description: {
+        zh: 'dws 的专用配置目录（DWS_CONFIG_DIR），执行器读取消息时必须注入；非钉钉工单为空',
+        en: 'The dedicated dws configuration directory (DWS_CONFIG_DIR) a worker injects when it reads messages; empty when the ticket did not start on DingTalk' } },
     ],
-    values: ({ config, trigger }) => ({
-      DSH_SUPERAGENT_DINGTALK_IDENTITY: trigger?.source === SOURCE ? config.profile || config.identity : '',
-      DSH_SUPERAGENT_DINGTALK_CHAT: trigger?.source === SOURCE ? String(trigger.meta.conversationId ?? '') : '',
-    }),
+    values: ({ config, trigger }) => {
+      const ours = trigger?.source === SOURCE
+      return {
+        DSH_SUPERAGENT_DINGTALK_IDENTITY: ours ? config.profile || config.identity : '',
+        DSH_SUPERAGENT_DINGTALK_CHAT: ours ? String(trigger.meta.conversationId ?? '') : '',
+        DSH_SUPERAGENT_DINGTALK_DWS: ours ? config.cli : '',
+        DSH_SUPERAGENT_DINGTALK_CONFIG_DIR: ours ? config.configDir : '',
+      }
+    },
   },
 }
 /** Returns the DingTalk Source's settings, falling back to schema defaults while the DingTalk plugin is disabled. */

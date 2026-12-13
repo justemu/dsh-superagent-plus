@@ -188,13 +188,16 @@ describe('dingtalk source', () => {
   it('declares the execution environment of a DingTalk ticket and empty values for another Source', () => {
     const environment = dingtalkKind.environment!
     expect(environment.variables.map(variable => variable.key))
-      .toEqual(['DSH_SUPERAGENT_DINGTALK_IDENTITY', 'DSH_SUPERAGENT_DINGTALK_CHAT'])
+      .toEqual(['DSH_SUPERAGENT_DINGTALK_IDENTITY', 'DSH_SUPERAGENT_DINGTALK_CHAT', 'DSH_SUPERAGENT_DINGTALK_DWS',
+        'DSH_SUPERAGENT_DINGTALK_CONFIG_DIR'])
     const deployment = testDeployment()
     const trigger = dingtalkTrigger({ message_id: 'om_1', conversation_id: 'oc_team', create_time: '1' })!
-    expect(environment.values({ deployment, config: config({ profile: 'corp:user' }), trigger }))
-      .toEqual({ DSH_SUPERAGENT_DINGTALK_IDENTITY: 'corp:user', DSH_SUPERAGENT_DINGTALK_CHAT: 'oc_team' })
+    expect(environment.values({ deployment, config: config({ profile: 'corp:user', configDir: 'C:/dws-agent' }), trigger }))
+      .toEqual({ DSH_SUPERAGENT_DINGTALK_IDENTITY: 'corp:user', DSH_SUPERAGENT_DINGTALK_CHAT: 'oc_team',
+        DSH_SUPERAGENT_DINGTALK_DWS: 'dws', DSH_SUPERAGENT_DINGTALK_CONFIG_DIR: 'C:/dws-agent' })
     expect(environment.values({ deployment, config: config(), trigger: undefined }))
-      .toEqual({ DSH_SUPERAGENT_DINGTALK_IDENTITY: '', DSH_SUPERAGENT_DINGTALK_CHAT: '' })
+      .toEqual({ DSH_SUPERAGENT_DINGTALK_IDENTITY: '', DSH_SUPERAGENT_DINGTALK_CHAT: '',
+        DSH_SUPERAGENT_DINGTALK_DWS: '', DSH_SUPERAGENT_DINGTALK_CONFIG_DIR: '' })
   })
   it('refreshes the names of the joined chats, and reads a message id out of a query', async () => {
     const h = host()
