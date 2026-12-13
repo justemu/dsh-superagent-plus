@@ -74,6 +74,13 @@
 
 47 个基线失败的逐条去向见 [PHASE2A-REPORT.md](PHASE2A-REPORT.md) §2。
 
+### 3.3 GitHub Actions 跨平台矩阵（持续验证）
+
+`.github/workflows/ci.yml`：`ubuntu-latest × Node 22/24` + `windows-latest × Node 22`，push/PR 触发，步骤为 corepack → `pnpm install --frozen-lockfile` → typecheck → test → build。
+
+- 首轮 CI（run #1）红，暴露 **5 个此前从未执行过的用例问题**（POSIX-only 与能力门控用例在本机全部被跳过）：tmux 目标名期望被过度改名、新版 git 对 `file:` 路径的引号与 `\\` 转义、跨盘符 `relative()` 返回绝对路径、PATH 夹具写死 `:` 分隔符、共享 runner 上 5s 默认超时不足。三轮修复后 **run #4 三个 job 全绿（2026-12-14）**。
+- Ubuntu job **真实执行全部 POSIX 套件**（本机 Windows 跳过的平台轴用例），Windows job 复验平台门控 —— 这是"POSIX 行为未因移植回退"的持续证据。
+
 ---
 
 ## 4. DSH 0.3.0 面板核验（Phase 3，2026-12-14）
@@ -150,7 +157,7 @@ dsh web: http://127.0.0.1:3099/?token=…
    另外，**本机没有 GitHub CLI**（`gh` 不在 `PATH`，实测 `gh: 术语 'gh' 不会被识别…`；Phase 2A 因此用离线编译的 fake `gh` 做探测），所以真实的 `gh` 账号/仓库校验从未在本机跑过。
    → **普通终端 / 生产环境中装好 `gh` 后 setup 可走完并到达 `ready`，需在部署期人工复核一次。**
 2. **面板视觉渲染**：✅ **已核验（2026-12-14，浏览器实开）**——token 登录打开 `http://127.0.0.1:3099`，侧栏 `Superagent Plus` 入口、六个中文标签页（概览/来源/触发/评估/执行/设置）、概览四区块与重命名后的提示文案（`dsh-superagent-plus`）全部正常渲染；截图入库 [assets/panel-overview.png](assets/panel-overview.png)（同时作为市场 screenshots.json 首图）。
-3. **长时运行**：Source 轮询、Session 事件在 0.3.0 下的数小时行为未长跑验证（Phase 1/2A 均已登记）。
+3. **长时运行**：✅ **已部分核验（2026-12-14，77 分钟）**——sa-plus-test 服务 05:14–06:32 连续运行，八个健康项全程 ready/paused、无错误态、无重启（runtime `at` 保持启动时刻），端口与进程清理干净。更长时长与真实 Source 轮询/Session 事件的数小时行为仍留部署期复核。
 
 ---
 

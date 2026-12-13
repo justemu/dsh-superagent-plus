@@ -1,5 +1,7 @@
 # dsh-superagent-plus
 
+[![CI](https://github.com/justemu/dsh-superagent-plus/actions/workflows/ci.yml/badge.svg)](https://github.com/justemu/dsh-superagent-plus/actions/workflows/ci.yml)
+
 [简体中文](README.zh.md)
 
 > **Enhanced fork of [`deepseek-ai/dsh-superagent-prototype`](https://github.com/deepseek-ai/dsh-superagent-prototype)** (MIT, see [LICENSE](LICENSE) for the original copyright line). The upstream is a **research prototype for reference only, not an official DeepSeek product** — treat it as research code, review and adapt it before using it in your own environment. This fork keeps that disclaimer: see the upstream README for the full text.
