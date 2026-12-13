@@ -6,20 +6,68 @@ dsh-superagent-plus is a proactive coding agent for one GitHub repository, packa
 
 It is also a way of working with an agent: **take as little human attention as possible, and give as much value as possible.** [Upstream docs/000-philosophy.md](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/main/docs/000-philosophy.md) explains the principle and what it asks of the operator.
 
+## Status
+
+| Phase | Scope | State |
+| --- | --- | --- |
+| 1 | Baseline, rename to `dsh-superagent-plus`, DSH 0.3.0-rc.1 compatibility smoke, Windows porting design | ✅ [PHASE1-REPORT.md](PHASE1-REPORT.md), [docs/PORTING-Windows.md](docs/PORTING-Windows.md) |
+| 2A | Native Windows runtime: platform-aware path schemas, `.cmd` worker shims, the Node service script replacing the Python one, `pwsh`/`powershell` prepare commands, platform-gated tests | ✅ [PHASE2A-REPORT.md](PHASE2A-REPORT.md); typecheck 0 errors, **1169 tests pass / 31 skipped with reasons / 0 fail**, build OK |
+| 2B | DingTalk source: capability spike and implementation design | ✅ design only — [docs/DINGTALK-SPIKE.md](docs/DINGTALK-SPIKE.md); no product code yet |
+| 3 | Windows operations manual, store-listing prerequisites, DSH 0.3.0 panel verification | ✅ [docs/009-windows.md](docs/009-windows.md), [docs/DETAIL.md](docs/DETAIL.md), [COMPATIBILITY.md](COMPATIBILITY.md) |
+
+Verified on **Windows 11 with Node 22.16 and DeepSeek Harness 0.3.0-rc.1**; the compatibility evidence, test matrix and known limits live in [COMPATIBILITY.md](COMPATIBILITY.md).
+
 ## What this fork adds
 
-Two features differentiate this fork from the upstream prototype; both land in later development phases:
+Two features differentiate this fork from the upstream prototype:
 
-- **Native Windows support** — *usable since this fork's Phase 2A*. The upstream assumes a POSIX host; this fork runs natively on Windows 11: a cross-platform Node service runner (`scripts/dsh-superagent-plus.mjs`: start/stop/status/restart, logs, stop marker, API health check, the same four exit codes), `.cmd` command shims, platform-aware setup probes and path schemas, `pwsh`/`powershell` prepare commands, and platform-gated tests. Requires Node 22.19+/24+ and git 2.32+ (Git for Windows); tmux and Python are no longer required on either platform. Windows-specific gaps and the environment workarounds are listed in [docs/PORTING-Windows.md](docs/PORTING-Windows.md).
-- **Optional DingTalk source** — *roadmap*. Alongside the existing GitHub and Feishu sources, an optional DingTalk source would let the team request work from DingTalk chats, following the same Source plugin architecture documented in [docs/008-cookbook.md](docs/008-cookbook.md).
+- **Native Windows support** — *usable since Phase 2A*. The upstream assumes a POSIX host; this fork runs natively on Windows 11: a cross-platform Node service runner (`scripts/dsh-superagent-plus.mjs`: start/stop/status/restart, logs, stop marker, API health check, the same four exit codes), `.cmd` command shims, platform-aware setup probes and path schemas, `pwsh`/`powershell` prepare commands, and platform-gated tests. Requires Node 22.19+/24+ and git 2.32+ (Git for Windows); tmux and Python are no longer required on either platform. Day-to-day Windows operation — service script, shims, setup/prepare, Task Scheduler hourly check, sandbox limits and troubleshooting — is in [docs/009-windows.md](docs/009-windows.md); the porting design and the environment workarounds for the toolchain are in [docs/PORTING-Windows.md](docs/PORTING-Windows.md).
+- **Optional DingTalk source** — *roadmap*. Alongside the existing GitHub and Feishu sources, an optional DingTalk source would let the team request work from DingTalk chats, following the same Source plugin architecture documented in [docs/008-cookbook.md](docs/008-cookbook.md). The spike in [docs/DINGTALK-SPIKE.md](docs/DINGTALK-SPIKE.md) probed the `dws` CLI read-only and concluded: of the cookbook's eleven steps, **8 are ready, 3 are partial (event payload fields, trigger identity, channel send), none are missing**; the recommended architecture is **Plan A — a dedicated DingTalk user account in its own `DWS_CONFIG_DIR`, with an event stream as the primary trigger and polling as the fallback**, keeping the bot identity only as a future switch once `dws` provides bot events, idempotent sends and thread writes. Implementation has not started.
 
-## Setup
+## Install
+
+### From this repository (what we test)
+
+```sh
+pnpm install && pnpm build
+dsh superagent --from-default-profile web --dump-config   # creates the profile; skip if it exists
+dsh plugin --profile superagent add "link:$PWD"
+node scripts/dsh-superagent-plus.mjs start
+```
+
+On Windows the same commands run in PowerShell (`link:$PWD` is the checkout path; `cmd.exe` uses `link:%CD%`), with no tmux or Python involved — see [docs/006-deployment.md](docs/006-deployment.md) §Windows and [docs/009-windows.md](docs/009-windows.md).
+
+### Test profile (verification only)
+
+To try the bundle without touching the profile you work in, redirect `DSH_HOME` into the checkout and use a throwaway profile — this is how the compatibility smoke in [COMPATIBILITY.md](COMPATIBILITY.md) was run:
+
+```powershell
+# PowerShell; on POSIX: export DSH_HOME=<checkout>/.cache/dsh-home
+$env:DSH_HOME = "$PWD\.cache\dsh-home"
+dsh sa-plus-test --from-default-profile web --dump-config
+dsh plugin --profile sa-plus-test add "link:$PWD"
+dsh sa-plus-test --no-open          # panel on 127.0.0.1:3099
+```
+
+Delete `.cache\dsh-home` afterwards to remove every trace.
+
+### From the store (placeholder)
+
+Not published yet. Once the package is on npm, this becomes the install path:
+
+```sh
+dsh plugin add dsh-superagent-plus     # takes effect after the npm release
+```
+
+Until then install from this checkout with `link:` as above. Store prerequisites and the pending `package.json` changes are tracked in [PHASE3-DOCS-REPORT.md](PHASE3-DOCS-REPORT.md).
+
+### Set it up with an agent
 
 Setup has many steps, so an agent does it with you. Ask your coding agent:
 
 > Read SETUP.md in this repository and set up dsh-superagent-plus with me.
 
-It asks one short question at a time, shows the full plan once, and then installs and configures everything. [SETUP.md](SETUP.md) is what it follows.
+It asks one short question at a time, shows the full plan once, and then installs and configures everything. [SETUP.md](SETUP.md) is what it follows (its probe has a Windows branch).
 
 ## Documentation
 
@@ -31,16 +79,20 @@ The numbered documents come from the upstream prototype and still describe the s
 - [003 Execution](docs/003-execution.md)
 - [004 Prompts](docs/004-prompts.md)
 - [005 Panel](docs/005-panel.md)
-- [006 Deployment](docs/006-deployment.md): manual setup, configuration, upgrades and troubleshooting
+- [006 Deployment](docs/006-deployment.md): manual setup, configuration, upgrades and troubleshooting (with Windows sections)
 - [007 Architecture](docs/007-architecture.md)
 - [008 Cookbook](docs/008-cookbook.md): adding a Source
+- [009 Windows](docs/009-windows.md): Windows operations manual (this fork)
 - [PORTING-Windows.md](docs/PORTING-Windows.md): Windows porting design (this fork)
+- [DINGTALK-SPIKE.md](docs/DINGTALK-SPIKE.md): DingTalk source capability spike and design (this fork)
+- [COMPATIBILITY.md](COMPATIBILITY.md): DSH versions, test matrix and panel verification evidence (this fork)
+- [DETAIL.md](docs/DETAIL.md): plugin detail page content (this fork)
 
 ## Development
 
 `pnpm check` runs the typecheck, the tests and the build.
 
-On Windows, see [docs/PORTING-Windows.md](docs/PORTING-Windows.md) for the environment workarounds currently required to run the toolchain inside the DeepSeek Harness workspace sandbox.
+On Windows, see [docs/PORTING-Windows.md](docs/PORTING-Windows.md) for the environment workarounds currently required to run the toolchain inside the DeepSeek Harness workspace sandbox; the short version is in [docs/009-windows.md](docs/009-windows.md) §9. Tests must run with `--pool=threads` there.
 
 ## License
 
