@@ -10,10 +10,19 @@ import { GIT_LOCATION, agentVariables, credentialHelper, runAsWorker, verifyDire
 import { CliError } from '../src/infra/commands.ts'
 import { testDeployment } from './fixtures/deployment.ts'
 import { gitEnv } from './fixtures/git.ts'
+import { PIPES_BLOCKED, SYMLINKS_BLOCKED, WINDOWS, unless } from './fixtures/platform.ts'
 
 // Git and shell subprocesses can exceed the 5s default timeout when the test suite runs in parallel.
 vi.setConfig({ testTimeout: 30_000 })
 const exec = promisify(execFile)
+/** The shim's file name: `gh.cmd` on Windows, the extensionless shell script on POSIX (PORTING-Windows §1). */
+const shim = (name: string): string => WINDOWS ? `${name}.cmd` : name
+/** Tests that spawn POSIX shell programs with captured output: a sandbox may deny pipes, and Windows has no `sh`. */
+const runsShells = unless(PIPES_BLOCKED || WINDOWS, 'spawns POSIX shell programs with captured output (a sandbox blocks pipes, and sh shims are POSIX)')
+/** Tests that capture a subprocess's output without shell semantics; a sandbox may deny named pipes. */
+const needsPipes = unless(PIPES_BLOCKED, 'this sandbox blocks piped child processes')
+/** Tests that link a path through a symbolic link; sandboxes and Windows without Developer Mode deny it. */
+const needsSymlinks = unless(SYMLINKS_BLOCKED, 'creating a symbolic link is denied here')
 let dir: string
 const program = (path: string, body: string): string => { writeFileSync(path, `#!/bin/sh\n${body}\n`); chmodSync(path, 0o755); return path }
 /** Worker shell environment after DSH strips credential-shaped variables. */
@@ -23,7 +32,7 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'environment-')); mkdirSync(
 afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
 describe('worker shims', () => {
-  it('run a wrapper that calls `gh` by name without reaching the shim again, and keep the caller\'s other PATH entries', async () => {
+  runsShells('run a wrapper that calls `gh` by name without reaching the shim again, and keep the caller\'s other PATH entries', async () => {
     program(join(dir, 'real', 'gh'), 'echo "{\\"login\\":\\"agent-bot\\",\\"config\\":\\"$GH_CONFIG_DIR\\",\\"path\\":\\"$PATH\\"}"')
     const wrapper = program(join(dir, 'gh-agent'), `GH_CONFIG_DIR=${dir}/agent-config exec gh "$@"`)
     await writeEnvironment(testDeployment({ stateDir: dir, github: { ...testDeployment().github, cli: wrapper }, feishu: undefined }), [])
@@ -32,29 +41,29 @@ describe('worker shims', () => {
     const { stdout } = await exec('gh', ['api', 'user'], { env: { PATH: path }, timeout: 10_000 })
     expect(JSON.parse(stdout)).toEqual({ login: 'agent-bot', config: `${dir}/agent-config`, path: [join(dir, 'venv'), join(dir, 'real'), '/usr/bin', '/bin'].join(':') })
   })
-  it('make `lark-cli` fail without a Feishu bot and each blocked command fail with the agent\'s login', async () => {
+  runsShells('make `lark-cli` fail without a Feishu bot and each blocked command fail with the agent\'s login', async () => {
     await writeEnvironment(testDeployment({ stateDir: dir, feishu: undefined }), ['personal-gh'])
     const bin = workerBin(dir)
-    await expect(exec(join(bin, 'lark-cli'), ['im', '+chat-list'])).rejects.toMatchObject({ code: 1, stderr: 'lark-cli is unavailable: this installation has no Feishu bot.\n' })
-    await expect(exec(join(bin, 'personal-gh'), [])).rejects.toMatchObject({ code: 1, stderr: 'personal-gh is blocked in this installation; use gh, which acts as agent-bot.\n' })
+    await expect(exec(join(bin, shim('lark-cli')), ['im', '+chat-list'])).rejects.toMatchObject({ code: 1, stderr: 'lark-cli is unavailable: this installation has no Feishu bot.\n' })
+    await expect(exec(join(bin, shim('personal-gh')), [])).rejects.toMatchObject({ code: 1, stderr: 'personal-gh is blocked in this installation; use gh, which acts as agent-bot.\n' })
   })
-  it('keep `gh` and `lark-cli` working, and shim no `git`, when the blocked commands name the commands workers need', async () => {
+  runsShells('keep `gh` and `lark-cli` working, and shim no `git`, when the blocked commands name the commands workers need', async () => {
     const gh = program(join(dir, 'gh-agent'), 'echo gh "$@"'), lark = program(join(dir, 'lark-bot'), 'echo lark "$@"')
     const base = testDeployment()
     await writeEnvironment(testDeployment({ stateDir: dir, github: { ...base.github, cli: gh }, feishu: { ...base.feishu!, cli: lark } }), ['gh', 'git', 'lark-cli'])
     const bin = workerBin(dir)
-    expect([(await exec(join(bin, 'gh'), ['api', 'user'])).stdout, (await exec(join(bin, 'lark-cli'), ['im'])).stdout]).toEqual(['gh api user\n', 'lark im\n'])
-    expect(readdirSync(bin)).not.toContain('git')
+    expect([(await exec(join(bin, shim('gh')), ['api', 'user'])).stdout, (await exec(join(bin, shim('lark-cli')), ['im'])).stdout]).toEqual(['gh api user\n', 'lark im\n'])
+    expect(readdirSync(bin)).not.toContain(shim('git'))
   })
-  it('replace only what dsh-superagent-plus wrote and refuse anything else in its places', async () => {
+  needsSymlinks('replace only what dsh-superagent-plus wrote and refuse anything else in its places', async () => {
     await writeEnvironment(testDeployment({ stateDir: dir }), ['old-cli'])
     await writeEnvironment(testDeployment({ stateDir: dir }), [])
-    expect(readdirSync(workerBin(dir)).sort()).toEqual(['gh', 'lark-cli'])
+    expect(readdirSync(workerBin(dir)).sort()).toEqual(['gh', 'lark-cli'].map(shim).sort())
     // A file that merely contains the marker on a later line, a symlink to a shim, and a foreign gitconfig are all rejected.
-    writeFileSync(join(workerBin(dir), 'notes'), `notes\nmore\n${readFileSync(join(workerBin(dir), 'gh'), 'utf8').split('\n')[1]}\n`)
+    writeFileSync(join(workerBin(dir), 'notes'), `notes\nmore\n${readFileSync(join(workerBin(dir), shim('gh')), 'utf8').split('\n')[1]}\n`)
     await expect(writeEnvironment(testDeployment({ stateDir: dir }), [])).rejects.toThrow(`${join(workerBin(dir), 'notes')} was not written by dsh-superagent-plus`)
     rmSync(join(workerBin(dir), 'notes'))
-    symlinkSync(join(workerBin(dir), 'gh'), join(workerBin(dir), 'link'))
+    symlinkSync(join(workerBin(dir), shim('gh')), join(workerBin(dir), 'link'))
     await expect(writeEnvironment(testDeployment({ stateDir: dir }), [])).rejects.toThrow('link was not written by dsh-superagent-plus')
     rmSync(join(workerBin(dir), 'link'))
     writeFileSync(workerGitConfig(dir), '[user]\n\tname = someone\n')
@@ -64,15 +73,15 @@ describe('worker shims', () => {
   it('replaces the files it wrote under the project\'s earlier names', async () => {
     await writeEnvironment(testDeployment({ stateDir: dir }), ['old-cli', 'older-cli'])
     const legacy = (file: string, name: string) => writeFileSync(file, readFileSync(file, 'utf8').replace('Written by dsh-superagent-plus', `Written by ${name}`))
-    legacy(join(workerBin(dir), 'old-cli'), 'dsh-tag'); legacy(join(workerBin(dir), 'older-cli'), 'dsh-freelancer'); legacy(workerGitConfig(dir), 'dsh-go')
+    legacy(join(workerBin(dir), shim('old-cli')), 'dsh-tag'); legacy(join(workerBin(dir), shim('older-cli')), 'dsh-freelancer'); legacy(workerGitConfig(dir), 'dsh-go')
     await writeEnvironment(testDeployment({ stateDir: dir }), [])
-    expect(readdirSync(workerBin(dir)).sort()).toEqual(['gh', 'lark-cli'])
+    expect(readdirSync(workerBin(dir)).sort()).toEqual(['gh', 'lark-cli'].map(shim).sort())
     expect(readFileSync(workerGitConfig(dir), 'utf8')).toContain('Written by dsh-superagent-plus')
   })
 })
 
 describe('agent git configuration', () => {
-  it('ignores the operator\'s global and system git configuration, also after DSH drops credential-shaped variables', async () => {
+  needsPipes('ignores the operator\'s global and system git configuration, also after DSH drops credential-shaped variables', async () => {
     const home = join(dir, 'home'); mkdirSync(home)
     // Operator configuration that rewrites HTTPS to SSH, enables commit signing, and sets a credential helper.
     writeFileSync(join(home, '.gitconfig'), '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n[commit]\n\tgpgsign = true\n[credential]\n\thelper = osxkeychain\n')
@@ -96,7 +105,7 @@ describe('agent git configuration', () => {
   })
 })
 
-it('fails instead of asking the operator\'s askpass helpers when the agent\'s credential helper has no answer', async () => {
+needsPipes('fails instead of asking the operator\'s askpass helpers when the agent\'s credential helper has no answer', async () => {
   const log = join(dir, 'asked')
   const askpass = program(join(dir, 'askpass'), `echo asked >> ${log}; echo operator-secret`)
   const agent = program(join(dir, 'real', 'gh'), 'exit 0')
@@ -111,7 +120,7 @@ it('fails instead of asking the operator\'s askpass helpers when the agent\'s cr
   expect(() => readFileSync(log, 'utf8')).toThrow()
 })
 
-it('removes every spelling of a directory from PATH and keeps the other entries', () => {
+needsSymlinks('removes every spelling of a directory from PATH and keeps the other entries', () => {
   mkdirSync(join(dir, 'state', 'worker-bin'), { recursive: true })
   symlinkSync(join(dir, 'state'), join(dir, 'link'))
   const bin = join(dir, 'state', 'worker-bin')
@@ -136,24 +145,24 @@ describe('ticket directory check', () => {
   const git = (...args: string[]) => exec('git', args, { cwd: dir, env: env() })
   const check = (directory: string) => verifyDirectory(join(dir, directory), subprocess(join(dir, 'global')), signal)
   beforeEach(() => { writeFileSync(join(dir, 'global'), '[credential]\n\thelper = global-helper\n') })
-  it('passes a directory whose repository adds no credentials, and one outside any repository', async () => {
+  needsPipes('passes a directory whose repository adds no credentials, and one outside any repository', async () => {
     await git('init', '-q', 'repo')
     await expect(check('repo')).resolves.toBeUndefined()
     // When no config key matches at all, git config --get-regexp exits with status 1.
     writeFileSync(join(dir, 'global'), '')
     await expect(check('real')).resolves.toBeUndefined()
   })
-  it('names the credential settings of the repository\'s own configuration', async () => {
+  needsPipes('names the credential settings of the repository\'s own configuration', async () => {
     await git('init', '-q', 'repo')
     await git('-C', 'repo', 'config', 'http.https://github.com/.extraheader', 'AUTHORIZATION: basic x')
     await expect(check('repo')).rejects.toThrow('sets http.https://github.com/.extraheader')
   })
-  it('fails when git cannot read the repository\'s configuration, instead of passing it', async () => {
+  needsPipes('fails when git cannot read the repository\'s configuration, instead of passing it', async () => {
     await git('init', '-q', 'repo')
     writeFileSync(join(dir, 'repo', '.git', 'config'), '[core\n')
     await expect(check('repo')).rejects.toThrow(/bad config/)
   })
-  it('reports a failed command\'s exit status', async () => {
+  runsShells('reports a failed command\'s exit status', async () => {
     const failing = ['sh', '-c', 'echo nope >&2; exit 3']
     const error = await runAsWorker(subprocess(join(dir, 'global')), failing, dir, signal).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(CliError)
@@ -162,7 +171,7 @@ describe('ticket directory check', () => {
 })
 
 describe('the repository the host\'s environment names', () => {
-  it('is left alone by the tests\' git and named in no worker\'s environment, as when they run inside `git rebase --exec`', async () => {
+  needsPipes('is left alone by the tests\' git and named in no worker\'s environment, as when they run inside `git rebase --exec`', async () => {
     // A scratch repository stands for the one under test, which `git rebase --exec` names in GIT_DIR and GIT_WORK_TREE.
     await exec('git', ['init', '-q', 'scratch'], { cwd: dir, env: gitEnv() })
     const config = () => readFileSync(join(dir, 'scratch', '.git', 'config'), 'utf8')
@@ -183,4 +192,38 @@ describe('the repository the host\'s environment names', () => {
       expect(env.GIT_CEILING_DIRECTORIES).toBe(dir)
     } finally { vi.unstubAllEnvs() }
   })
+})
+
+// Windows-only: the `.cmd` shims' generation is pure file I/O, so it runs where the shell-execution tests above are
+// skipped; their runtime behaviour (PATH filtering, forwarding, exit codes) is exercised by scripts/dsh-superagent-plus
+// contract tests and the deployment smoke, not by a `sh` this platform does not have.
+const windowsOnly = (name: string, fn: () => void | Promise<void>, timeout?: number): void => WINDOWS
+  ? it(name, fn, timeout)
+  : it.skip(`${name} [Windows-only: covers the .cmd shims PORTING-Windows §1]`, fn, timeout)
+windowsOnly('writes .cmd shims with the marker, the PATH filter, the forwarded CLI and CRLF endings', async () => {
+  await writeEnvironment(testDeployment({ stateDir: dir, feishu: undefined }), ['personal-gh'])
+  const bin = workerBin(dir)
+  expect(readdirSync(bin).sort()).toEqual(['gh.cmd', 'lark-cli.cmd', 'personal-gh.cmd'])
+  const gh = readFileSync(join(bin, 'gh.cmd'), 'utf8')
+  expect(gh).toContain('@echo off')
+  expect(gh).toContain('rem Written by dsh-superagent-plus on every start; edits are lost.')
+  expect(gh).toContain('setlocal')
+  expect(gh).toContain(`set "SELF=${bin}"`)
+  expect(gh).toContain('for %%P in ("%PATH:;=";"%") do call :keep "%%~P"')
+  expect(gh).toContain(`"${testDeployment().github.cli}" %*`)
+  expect(gh).toContain('exit /b %ERRORLEVEL%')
+  expect(gh).toMatch(/\r\n/)
+  const blocked = readFileSync(join(bin, 'personal-gh.cmd'), 'utf8')
+  expect(blocked).toContain('personal-gh is blocked in this installation; use gh, which acts as agent-bot.')
+  expect(blocked).toContain('>&2 echo personal-gh is blocked')
+  expect(blocked).toContain('exit /b 1')
+  // The git configuration keeps `#` comments on every platform.
+  expect(readFileSync(workerGitConfig(dir), 'utf8')).toContain('# Written by dsh-superagent-plus')
+  // A foreign file in the shim directory still stops setup, whatever its name.
+  writeFileSync(join(bin, 'notes'), 'notes\n')
+  await expect(writeEnvironment(testDeployment({ stateDir: dir }), [])).rejects.toThrow(`${join(bin, 'notes')} was not written by dsh-superagent-plus`)
+  rmSync(join(bin, 'notes'))
+  // PATH filtering compares case-insensitively, as Windows resolves paths.
+  expect(withoutDirectory(`${bin.toUpperCase()};C:\\tools`, bin)).toBe('C:\\tools')
+  expect(withoutDirectory(`${bin};${bin}`, bin)).toBe('')
 })

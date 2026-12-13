@@ -3,7 +3,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mkdir, rmdir, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { delimiter, dirname, join } from 'node:path'
 import { key, latestAssignment, latestReport, liveTicket, runningAssignment, threadKey, waitsForPerson } from '../core/index.ts'
 import type { AssessmentOutcome, Assignment, EngineForExecutor, Execution, Executor, Mandate, PolicyEffect, Ticket, TicketInput, Trigger }
   from '../core/index.ts'
@@ -41,6 +42,28 @@ const fromPerson = (input?: TicketInput): boolean => input?.kind === 'trigger' ?
  * DshExecutor catches it to mark the ticket failed immediately rather than retrying automatically, because an existing directory counts as prepared and an automatic retry would treat whatever a failed prepare command left behind in the directory as a prepared workspace.
  */
 class PrepareFailed extends Error {}
+/** The first name of `names` resolvable on `PATH`, trying `PATHEXT` suffixes; used to choose the Windows prepare shell. */
+function findOnPath(names: readonly string[]): string | undefined {
+  const directories = (process.env.PATH ?? '').split(delimiter).filter(Boolean)
+  const suffixes = (process.env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
+  for (const name of names) for (const directory of directories) {
+    for (const suffix of ['', ...suffixes]) {
+      try { if (existsSync(join(directory, name + suffix))) return join(directory, name + suffix) } catch { /* Unreadable PATH entry. */ }
+    }
+  }
+  return undefined
+}
+/**
+ * The argv that runs the configured prepare command: POSIX `sh -c`; Windows PowerShell — `pwsh` (7, which supports the
+ * `&&` chains the documentation's examples use) when installed, otherwise the always-present Windows PowerShell, otherwise
+ * `cmd` (PORTING-Windows §4). Exported so tests can build the exact argv the mocked subprocess service answers.
+ */
+export function prepareArgv(command: string): string[] {
+  if (process.platform !== 'win32') return ['sh', '-c', command]
+  const shell = findOnPath(['pwsh', 'powershell'])
+  if (shell) return [shell, '-NoProfile', '-NonInteractive', '-Command', command]
+  return ['cmd', '/d', '/s', '/c', command]
+}
 const PASSING = new RegExp(['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE', 'UND_ERR', 'socket hang up', 'fetch failed',
   'network error', 'overloaded', 'rate limit', '\\b(?:408|429|50[0-4])\\b'].join('|'), 'i')
 /**
@@ -251,7 +274,7 @@ export class DshExecutor implements Executor {
     const env = Object.fromEntries(this.host.environment(ticket).map(variable => [variable.key, variable.value]))
     // Enforce a timeout so a hung prepare command (such as on a credential prompt) fails the ticket instead of holding a worker slot indefinitely.
     const signal = AbortSignal.any([this.host.lifetime, AbortSignal.timeout(PREPARE_TIMEOUT_MS)])
-    if (command) await runAsWorker(this.host.context.subprocess, ['sh', '-c', command], dirname(directory), signal, env)
+    if (command) await runAsWorker(this.host.context.subprocess, prepareArgv(command), dirname(directory), signal, env)
       .catch(async (error: unknown) => {
         // Remove an empty directory left by a failed prepare command so a later retry does not treat it as already prepared.
         await rmdir(directory).catch(() => { /* Absent, or holding what the command wrote, which the output explains. */ })

@@ -4,18 +4,20 @@
 > 所有"现状"均基于本仓库当前代码（Phase 1 改名后），行号以 Phase 1 结束时的文件为准。
 > 两大新增特性中的"可选钉钉（DingTalk）源"不在本文范围（见 README 路线图）。
 
+> **Phase 2A 状态（2026-12-14）**：§1–§5 与 §7.1/§7.2 已实现（各节标题下有状态行）；§6 部分同步，`docs/009-windows.md`、006 的 Windows 包装脚本小节、SETUP probe 的 Windows 分支仍为遗留；§5 的测试门控已落地（`tests/fixtures/platform.ts`）。
+
 ---
 
 ## 0. 移植范围总览
 
-| # | 现状（POSIX 假设） | 位置 | 方案摘要 |
-|---|---|---|---|
-| 1 | worker CLI 垫片是 `#!/bin/sh` 脚本 | `src/infra/environment.ts` | win32 下生成 `.cmd`（必要时 `.ps1`）垫片 |
-| 2 | 服务管理脚本是 Python + `fcntl` + `tmux` + `ps` | `scripts/dsh-superagent-plus`（250 行） | 用 Node 重写为跨平台 `scripts/dsh-superagent-plus.mjs`（或 `bin/` 下的 CLI），保留同一套退出码契约 |
-| 3 | setup 探测隐含 POSIX shell / 路径语义 | `src/app/setup.ts`、`src/deployment.ts`、`src/infra/environment.ts` | 按 `process.platform` 分支：路径 schema、垫片、git 凭据校验 |
-| 4 | prepare 命令写死用 `sh -c` 执行 | `src/executor/dsh.ts:254`；文档 `docs/003-execution.md:51`、`docs/006-deployment.md`、`src/client/locales.ts:376` | win32 用 `pwsh -NoProfile -Command`（或 `cmd /d /s /c`）执行，文档与 UI 提示同步 |
-| 5 | 大量测试依赖 POSIX（`sh`、`ps`、`tmux`、`chmod`、symlink、pipe 型子进程） | `tests/*.spec.ts` | 平台门控（`describe.skipIf(process.platform === 'win32')`）+ 少量平台无关化改写 |
-| 6 | 部署/运维文档全部假设 POSIX | `docs/006-deployment.md`、`SETUP.md`、`docs/003`、`docs/007` 等 | 新增 Windows 安装/服务/账号包装脚本章节，保留 POSIX 章节 |
+| # | 现状（POSIX 假设） | 位置 | 方案摘要 | 状态（Phase 2A） |
+|---|---|---|---|---|
+| 1 | worker CLI 垫片是 `#!/bin/sh` 脚本 | `src/infra/environment.ts` | win32 下生成 `.cmd`（必要时 `.ps1`）垫片 | ✅ 已实现：`.cmd`（`.ps1` 备选未采用） |
+| 2 | 服务管理脚本是 Python + `fcntl` + `tmux` + `ps` | `scripts/dsh-superagent-plus`（250 行） | 用 Node 重写为跨平台 `scripts/dsh-superagent-plus.mjs`（或 `bin/` 下的 CLI），保留同一套退出码契约 | ✅ 已实现：`.mjs` 替换并删除 Python 版 |
+| 3 | setup 探测隐含 POSIX shell / 路径语义 | `src/app/setup.ts`、`src/deployment.ts`、`src/infra/environment.ts` | 按 `process.platform` 分支：路径 schema、垫片、git 凭据校验 | ✅ 已实现 |
+| 4 | prepare 命令写死用 `sh -c` 执行 | `src/executor/dsh.ts:254`；文档 `docs/003-execution.md:51`、`docs/006-deployment.md`、`src/client/locales.ts:376` | win32 用 `pwsh -NoProfile -Command`（或 `cmd /d /s /c`）执行，文档与 UI 提示同步 | ✅ 已实现（006 的 pwsh 示例为遗留） |
+| 5 | 大量测试依赖 POSIX（`sh`、`ps`、`tmux`、`chmod`、symlink、pipe 型子进程） | `tests/*.spec.ts` | 平台门控（`describe.skipIf(process.platform === 'win32')`）+ 少量平台无关化改写 | ✅ 已实现（`tests/fixtures/platform.ts`，跳过名带原因） |
+| 6 | 部署/运维文档全部假设 POSIX | `docs/006-deployment.md`、`SETUP.md`、`docs/003`、`docs/007` 等 | 新增 Windows 安装/服务/账号包装脚本章节，保留 POSIX 章节 | ⚠️ 部分：脚本引用/003/007/README 已同步；009 与 006 Windows 小节为遗留 |
 
 Phase 1 已实测补充的两个**额外阻塞点**（不属于原六项，但 Phase 2 必须一并解决）：
 
@@ -25,6 +27,8 @@ Phase 1 已实测补充的两个**额外阻塞点**（不属于原六项，但 P
 ---
 
 ## 1. `src/infra/environment.ts`：shebang 垫片 → win32 `.cmd`/`.ps1`
+
+> **状态：已实现（Phase 2A）。** win32 为 `gh`/`lark-cli`/blocked 命令生成 `.cmd`（`@echo off` + `rem` marker + `setlocal` + `for %%P` PATH 过滤 + `:keep` 子程序 + `exit /b %ERRORLEVEL%`；blocked 用 `>&2 echo` + `exit /b 1`）；`.ps1` 备选未采用。`written()` 接受 `#` 与 `rem` 两种 marker（CRLF 归一化），gitconfig 仍用 `#`。`sameDirectory` 在 win32 大小写不敏感比较；`verifyEnvironment` 对 `file:` 路径做分隔符/盘符大小写归一化后再比对。`credentialHelper` 保持 POSIX 单引号（Git for Windows 自带 `sh.exe` 执行 `!` helper；原生 Win32 git 构建的风险仍在）。`own()` 的原子 rename 未加 Windows 回退（Node 的 `MoveFileEx` 实测可覆盖既有文件）。
 
 ### 现状（含行号）
 
@@ -72,6 +76,8 @@ Phase 1 已实测补充的两个**额外阻塞点**（不属于原六项，但 P
 
 ## 2. `scripts/dsh-superagent-plus`（Python + fcntl + tmux）→ Node 跨平台重写
 
+> **状态：已实现（Phase 2A）。** 新增 `scripts/dsh-superagent-plus.mjs`（零依赖 ESM，Node ≥22），**删除** Python 版（设计文档的"直接替换"路线，避免两套实现漂移）。POSIX 保留 `ps`/`tmux`/SIGINT 分支（行为与 Python 版逐条对应）；win32 用 PowerShell `Get-CimInstance Win32_Process` 枚举、`cmd /d /s /c` detached 启动、`process.kill(pid,'SIGINT')` 停止（Windows 对 console 进程即立即终止，006 已注明差异；`taskkill` 无 `/F` 对 console 进程无效、`/F` 违反"从不强杀"故不采用）。`flock` → `open(..., 'wx')` 独占创建 + 持有者 PID 判活 + 陈旧锁清理。**子进程输出一律走临时文件 fd**（命名管道在沙箱中被拒），这也是本环境能跑契约测试的前提。CLI 参数、四退出码、JSON 字段、日志轮转、stop 标记、`--respect-stop` 全部不变；`service-script.spec.ts` 双平台化（17 例：14 跑通、3 例 POSIX-only 按平台跳过，跳过名带原因）。
+
 ### 现状（含行号，文件共 250 行）
 
 - `:9-22` 依赖：`fcntl`（文件锁）、`signal.SIGINT`、`ps`/`tmux` 子进程、`urllib`。
@@ -118,6 +124,8 @@ Phase 1 已实测补充的两个**额外阻塞点**（不属于原六项，但 P
 
 ## 3. setup 探测的 win32 分支
 
+> **状态：已实现（Phase 2A），3.5 除外。** 3.1 `stateDir` schema 按 `process.platform` 切分（win32：盘符 / UNC / 扩展路径，`src/deployment.ts` 的 `WINDOWS_ABSOLUTE`），`src/policy.ts` 的 `executor.directory` 同步；3.2 `sameDirectory` 大小写不敏感；3.3 `executable()` 按 PATHEXT 探测（`.exe/.cmd/.bat`）并在 win32 跳过 `X_OK`；3.4 `verifyEnvironment` 归一化比较；3.6 `mode` 保留。**遗留**：3.5 的 `icacls` 与"Windows 权限模型差异"文档声明（随 `docs/009-windows.md` 一起做）。`workerProbe` 改为在 win32 经子进程服务的 env 层传 `PATH`（Windows 没有 `env` 命令）。
+
 ### 现状（含行号）
 
 - `src/deployment.ts:13`：`absolute()` 用 `pattern(/^\//)` 定义 `stateDir`——**只接受 POSIX 绝对路径**（冒烟实测：Windows 路径被 cordis 校验拒绝，插件不挂载）。同文件 `:16` 用它定义 `stateDir`。
@@ -149,6 +157,8 @@ Phase 1 已实测补充的两个**额外阻塞点**（不属于原六项，但 P
 
 ## 4. prepare 命令的 shell 分支
 
+> **状态：已实现（Phase 2A）。** `src/executor/dsh.ts` 新增导出 `prepareArgv(command)`：POSIX `['sh','-c',…]`；win32 按 PATH+PATHEXT 探测 `pwsh` → `powershell` 回退链，都没有时 `cmd /d /s /c`（超时/失败语义不变）。`locales.ts` 的 prepare 提示与 `docs/003-execution.md:51` 已改为"平台 shell"措辞。**遗留**：`docs/006-deployment.md` 的 pwsh 语法示例与 SETUP 提问环节的 Windows 提示。
+
 ### 现状（含行号）
 
 - `src/executor/dsh.ts:254`：`runAsWorker(subprocess, ['sh', '-c', command], dirname(directory), signal, env)`——**写死 `sh -c`**。这是全仓库 src 下唯一硬编码的 shell（已 grep 确认）。
@@ -177,6 +187,8 @@ Phase 1 已实测补充的两个**额外阻塞点**（不属于原六项，但 P
 ---
 
 ## 5. 需要按平台门控的测试
+
+> **状态：已实现（Phase 2A）。** 新增 `tests/fixtures/platform.ts`：`WINDOWS` / `PIPES_BLOCKED`（探测命名管道子进程是否被沙箱拒绝）/ `SYMLINKS_BLOCKED` 三个能力探测 + `unless(gate, reason)` 门控（跳过用例的**名字携带原因**）。docs.spec 的纯 Windows bug（`lastIndexOf('/')`、`join` 混用、CRLF 标题锚点）直接修复；store.spec 权限位、runtime.spec gitconfig 转义/垫片文件名/PATH 分隔符/prepare argv 改为平台条件断言。最终 Windows 结果：**1169 通过 / 31 按平台或沙箱跳过 / 0 失败**。§5.4 的 `vitest.config.ts` 池改动未做（沿用 §8 的 `--pool=threads` 命令序列，保持对上游配置的最小改动）。
 
 ### 基线事实（Phase 1 在 Windows 11 + DSH 沙箱内实测，未改代码）
 
@@ -215,6 +227,8 @@ Phase 1 已实测补充的两个**额外阻塞点**（不属于原六项，但 P
 
 ## 6. 文档改动清单
 
+> **状态：部分完成（Phase 2A）。** 已做：全部 `scripts/dsh-superagent-plus` 引用改为 `node scripts/dsh-superagent-plus.mjs`（002/006/SETUP/007 + 源码注释）、003 的 prepare 措辞、007 测试表、README 的 Windows 状态、006 的 start/stop/停止语义段。**遗留**：新增 `docs/009-windows.md`、006 的 Windows 包装脚本小节与 pwsh prepare 示例、SETUP probe 的 Windows 分支。
+
 | 文件 | 现状 | 改法 |
 |---|---|---|
 | `docs/006-deployment.md` | 全篇 POSIX：`:23-27` 前置条件（tmux/Python3）、`:36-45` `#!/bin/sh` 的 `gh-agent` 包装脚本、`:54-63` lark 包装脚本、`:75-81` 安装块（`npm i -g`、`pnpm`）、`:100-141` start/stop（tmux）、`:149-154` prepare 示例（sh）、`:138` 每小时检查提示词（引用 `scripts/dsh-superagent-plus`） | 保留 POSIX 章节；新增"Windows"小节：`.cmd` 包装脚本（`@set GH_CONFIG_DIR=… & gh %*`）、无 tmux 的服务管理（Node 版脚本）、pwsh prepare 示例、权限差异说明；`:138` 提示词中脚本调用改为 `node scripts/dsh-superagent-plus.mjs …`（两平台同一条命令，POSIX 也改用 Node 版——需与 §2 决策一致） |
@@ -232,6 +246,8 @@ Phase 1 已实测补充的两个**额外阻塞点**（不属于原六项，但 P
 
 ### 7.1 `stateDir` schema 拒绝 Windows 路径（阻塞挂载）
 
+> **状态：已实现（Phase 2A）。** `src/deployment.ts` 的 `WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\)/`（盘符、UNC、扩展路径），按 `process.platform` 与 POSIX `/^\//` 二选一；`src/policy.ts` 的 `executor.directory` 同步。冒烟复验：正常 `C:\…` 路径配置 → 启动零警告（见 `PHASE2A-REPORT.md`）。
+
 - **证据**：DSH 0.3.0-rc.1 下启动 sa-plus-test profile，stderr：
   `dsh-superagent-plus (dsh-superagent-plus): ValidationError: invalid config: - $.stateDir expect string to match regexp /^\// (at stateDir)`，随后 `2 entries did not activate`。
 - **根因**：`src/deployment.ts:13` 的 `absolute()` → `pattern(/^\//)`。
@@ -240,11 +256,15 @@ Phase 1 已实测补充的两个**额外阻塞点**（不属于原六项，但 P
 
 ### 7.2 管理 API 在 0.3.0-rc.1 下要求认证（401）
 
+> **状态：已实现（Phase 2A），方案与本节原设想不同——在路由层解决，而非服务脚本侧取 token。** `src/app/http.ts` 把 `/orchestrator` 前缀路由以 `auth: 'anonymous'` 注册（DSH ≥0.3.0 的 webserver 读取该字段；0.2.x 的 `register` 不认识它、直接忽略，双版本兼容），恢复 002/006 文档一直记载的回环契约：`registerHttp` 拒绝非回环监听 + `sameOrigin` 要求 `127.0.0.1/localhost` Host 与 `x-orchestrator-request: 1`（否则 403），与 0.2.x 行为逐字一致。**不取 token 的理由**：启动 token 每进程随机、只出现在启动 URL 里，`status` 对**外部启动**的服务永远拿不到，脚本侧方案会让"每小时检查"误判不可达；路由层方案同时修好服务脚本、SETUP 的 curl 示例与面板浏览器。冒烟复验：`GET state` 200 且 `runtime` ready。
+
 - **证据**：插件挂载后 `GET http://127.0.0.1:3099/orchestrator/api/state`（带 `x-orchestrator-request: 1`）返回 **401**（0.2.x 文档语义是缺头才 403）。
 - **影响**：`scripts/dsh-superagent-plus` 的 `state()`（`:81-95`）与所有自动化健康检查都会被判"不可达"→ exit 1 → 每小时检查误重启。
 - **Phase 2 待办**：调研 DSH 0.3.0 web 的本地 token 机制（启动日志打印的 `?token=`）、或提供免认证的本机开关；确认后改 `state()`（带 token 或改走其他本地端点）。**在解决前，服务脚本在 0.3.0 下的 status/start 轮询不可用。**
 
 ### 7.3 引擎范围与加载结论（Phase 1 已验证通过）
+
+> **状态：Phase 2A 增补** —— panel 客户端在 0.3.0 Web UI 下的渲染由 `panel-*.spec`（本轮全绿）与冒烟启动覆盖；Source 轮询与 Session 事件的**长时运行**行为仍未在 0.3.0 下长跑验证（遗留）。
 
 - `package.json` `engines.dsh` 已改为 `^0.2.1-alpha.2 || ^0.3.0-rc.1`；`dsh plugin add link:` 安装时 pnpm/DSH 均未拒绝。
 - **结论：用 0.2.1-alpha.2 依赖编译出的 `lib/` 产物在 0.3.0-rc.1 运行时下加载成功**：无 `incompatible-version`、无 `Failed to load plugins`；插件 Config schema 被执行（即模块已 import）；换用合法 stateDir 后 Runtime 完整挂载（`orchestrator.sqlite` + WAL 创建、迁移执行、webserver 在 3099 应答）。**无需换 0.3.0 依赖重编译。**

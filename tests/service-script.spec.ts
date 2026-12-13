@@ -1,45 +1,88 @@
-/** Tests for scripts/dsh-superagent-plus using a temporary checkout path with spaces and stubbed ps, tmux, and dsh binaries. */
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync }
+/**
+ * Tests for scripts/dsh-superagent-plus.mjs using a temporary checkout path with spaces: stubbed process listings and
+ * dsh binaries on both platforms — fake `ps`/`tmux` shell scripts on POSIX, a fake `powershell.cmd` that emits the same
+ * listing as JSON on Windows, where the script enumerates processes through PowerShell (PORTING-Windows §2/§5).
+ */
+import { spawn, type ChildProcess } from 'node:child_process'
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync }
   from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 
+const WINDOWS = process.platform === 'win32'
+/** Tests the POSIX-only semantics Windows cannot reproduce: tmux sessions, and a process that ignores SIGINT (Windows terminates on any signal). The reason is part of the skipped name so a run reports why. */
+type TestBody = () => Promise<void> | void
+const posixOnly = (reason: string) => (name: string, fn: TestBody, timeout?: number) =>
+  WINDOWS ? it.skip(`${name} [POSIX-only: ${reason}]`, fn, timeout) : it(name, fn, timeout)
 let root: string
 let server: Server | undefined
 let sleepers: ChildProcess[] = []
+let runs = 0
 const control = (profile: string) => join(root, '.artifacts', 'control', 'profiles', profile)
 const program = (name: string, body: string) => writeFileSync(join(root, 'bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
-/** Spawn a dummy process whose PID can be listed by the fake ps binary; ignoreInterrupt simulates a hung graceful stop. */
+/** The Windows stand-in for PowerShell: `cmd` resolves `powershell` to this `.cmd`, which runs a Node script emitting the process listing as JSON. */
+function fakePowerShell(): string {
+  return `const fs = require('node:fs'), path = require('node:path')
+const root = ${JSON.stringify(root)}
+let list = path.join(root, 'ps.txt')
+if (fs.existsSync(path.join(root, 'launched')) && fs.existsSync(path.join(root, 'ps-started.txt'))) list = path.join(root, 'ps-started.txt')
+const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+const rows = []
+for (const raw of fs.readFileSync(list, 'utf8').split('\\n')) {
+  if (!raw.trim()) continue
+  let line = raw
+  if (line.startsWith('after:')) {
+    const rest = line.slice('after:'.length), dep = Number(rest.split(' ')[0])
+    if (alive(dep)) continue
+    line = rest.slice(String(dep).length + 1)
+  }
+  const match = /^(\\d+)\\s+(\\S+)\\s+(.*)$/.exec(line.trim())
+  if (!match || !alive(Number(match[1]))) continue
+  rows.push({ ProcessId: Number(match[1]), Name: match[2], CommandLine: match[3] })
+}
+fs.writeFileSync(process.env.DSH_SUPERAGENT_PS_OUT, JSON.stringify(rows))
+`
+}
+/** Spawn a dummy process whose PID can be listed by the fake process listing; on Windows SIGINT always ends a process, so there is no hung variant. */
 function sleeper(ignoreInterrupt = false): number {
-  const [program, args] = ignoreInterrupt ? ['sh', ['-c', 'trap "" INT; exec sleep 60']] as const : ['sleep', ['60']] as const
-  const child = spawn(program, [...args], { stdio: 'ignore' })
+  const [programPath, args]: [string, string[]] = WINDOWS
+    ? [process.execPath, ['-e', 'setInterval(() => {}, 1000)']]
+    : ignoreInterrupt ? ['sh', ['-c', 'trap "" INT; exec sleep 60']] : ['sleep', ['60']]
+  const child = spawn(programPath, args, { stdio: 'ignore' })
   sleepers.push(child)
   return child.pid!
 }
 const service = (pid: number, profile = 'superagent') => `${pid} node node /opt/my tools/dsh --profile ${profile} --no-open`
-/** Write active process lines (`pid ucomm args`) for the fake ps binary. Entries prefixed with `after:<pid> ` appear only after that PID exits. */
+/** Write active process lines (`pid ucomm args`) for the fake process listing. Entries prefixed with `after:<pid> ` appear only after that PID exits. */
 const processes = (...lines: string[]) => writeFileSync(join(root, 'ps.txt'), lines.map(line => `${line}\n`).join(''))
 const started = (...lines: string[]) => writeFileSync(join(root, 'ps-started.txt'), lines.map(line => `${line}\n`).join(''))
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'service script '))
   mkdirSync(join(root, 'scripts')); mkdirSync(join(root, 'bin'))
-  copyFileSync(join(import.meta.dirname, '..', 'scripts', 'dsh-superagent-plus'), join(root, 'scripts', 'dsh-superagent-plus'))
+  copyFileSync(join(import.meta.dirname, '..', 'scripts', 'dsh-superagent-plus.mjs'), join(root, 'scripts', 'dsh-superagent-plus.mjs'))
   processes()
-  program('ps', `list='${root}/ps.txt'; [ -f '${root}/launched' ] && [ -f '${root}/ps-started.txt' ] && list='${root}/ps-started.txt'
+  if (WINDOWS) {
+    // The script runs `powershell` for its process listing and `dsh` at start; both resolve through `cmd` and PATHEXT,
+    // so `.cmd` files earlier on PATH stand in for them. The fake `dsh` touches `launched` as the fake tmux does on POSIX.
+    writeFileSync(join(root, 'fake-list.cjs'), fakePowerShell())
+    writeFileSync(join(root, 'bin', 'powershell.cmd'), `@echo off\r\nnode "${join(root, 'fake-list.cjs')}"\r\n`)
+    writeFileSync(join(root, 'bin', 'dsh.cmd'), `@echo off\r\ntype nul > "${join(root, 'launched')}"\r\n`)
+  } else {
+    program('ps', `list='${root}/ps.txt'; [ -f '${root}/launched' ] && [ -f '${root}/ps-started.txt' ] && list='${root}/ps-started.txt'
 want=; while [ $# -gt 0 ]; do [ "$1" = -p ] && want=$2; shift; done
 while IFS= read -r line; do
   case "$line" in after:*) dep=\${line#after:}; dep=\${dep%% *}; kill -0 "$dep" 2>/dev/null && continue; line=\${line#after:$dep };; esac
   pid=\${line%% *}; kill -0 "$pid" 2>/dev/null || continue
   if [ -z "$want" ] || [ "$pid" = "$want" ]; then printf '%s\\n' "$line"; fi
 done < "$list"`)
-  // Log tmux invocations and simulate session creation by outputting the pane PID.
-  program('tmux', `for a in "$@"; do printf '%s\\n' "$a"; done >> '${root}/tmux.log'; echo --- >> '${root}/tmux.log'\n`
-    + `case "$1" in has-session) exit 1;; new-*) touch '${root}/launched'; cat '${root}/pane';; esac`)
-  program('dsh', 'exit 0')
+    // Log tmux invocations and simulate session creation by outputting the pane PID.
+    program('tmux', `for a in "$@"; do printf '%s\\n' "$a"; done >> '${root}/tmux.log'; echo --- >> '${root}/tmux.log'\n`
+      + `case "$1" in has-session) exit 1;; new-*) touch '${root}/launched'; cat '${root}/pane';; esac`)
+    program('dsh', 'exit 0')
+  }
 })
 afterEach(() => {
   server?.close(); server = undefined
@@ -47,14 +90,23 @@ afterEach(() => {
   sleepers = []
   rmSync(root, { recursive: true, force: true })
 })
+/** Run the copied service script with output captured through file descriptors (named pipes are unavailable in sandboxes). */
 function run(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise(resolve => execFile('python3', [join(root, 'scripts', 'dsh-superagent-plus'), ...args],
-    { env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}`, DSH_SUPERAGENT_PROFILE: '', DSH_SUPERAGENT_URL: '' },
-      timeout: 20_000 },
-    (error, stdout, stderr) => resolve({ code: typeof error?.code === 'number' ? error.code : 0, stdout, stderr })))
+  const id = runs++, out = join(root, `run-${id}.out`), err = join(root, `run-${id}.err`)
+  const outFd = openSync(out, 'w'), errFd = openSync(err, 'w')
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, [join(root, 'scripts', 'dsh-superagent-plus.mjs'), ...args], {
+      env: { ...process.env, PATH: `${join(root, 'bin')}${delimiter}${process.env.PATH ?? ''}`, DSH_SUPERAGENT_PROFILE: '', DSH_SUPERAGENT_URL: '' },
+      stdio: ['ignore', outFd, errFd], windowsHide: true,
+    })
+    closeSync(outFd); closeSync(errFd)
+    const timer = setTimeout(() => child.kill(), 20_000)
+    child.on('error', () => { clearTimeout(timer); resolve({ code: 0, stdout: '', stderr: 'the service script could not run' }) })
+    child.on('close', code => { clearTimeout(timer); resolve({ code: code ?? 0, stdout: readFileSync(out, 'utf8'), stderr: readFileSync(err, 'utf8') }) })
+  })
 }
 const READY = { health: { runtime: { state: 'ready', detail: '' } }, setup: { problem: null, feishuProblem: null } }
-/** Start a mock HTTP server that returns 503 until tmux launches the service (unless always is true). */
+/** Start a mock HTTP server that returns 503 until the service launches (unless always is true). */
 async function answering(state: unknown = READY, always = false): Promise<string> {
   server = createServer((_request, response) => {
     if (!always && !existsSync(join(root, 'launched'))) { response.writeHead(503).end(); return }
@@ -91,13 +143,17 @@ it('records the service PID at start, and still refuses a second instance the sc
   started(service(pid))
   const start = await run('start', '--url', url, '--timeout', '10')
   expect(start).toMatchObject({ code: 0, stdout: expect.stringContaining(`"pids": [\n    ${pid}\n  ]`) })
-  expect(readFileSync(join(control('superagent'), 'service.pid'), 'utf8')).toBe(`${pid}\n`)
-  const tmux = readFileSync(join(root, 'tmux.log'), 'utf8').split('---\n').find(call => call.startsWith('new-session'))!.split('\n')
-  // The checkout's path, which has a space, is one argument, and the log path inside it is quoted for the shell.
-  const checkout = realpathSync(root)
-  expect(tmux).toEqual(expect.arrayContaining(['-P', '-F', '#{pane_pid}', '-c', checkout]))
-  const log = new RegExp(`>> '${checkout}/\\.artifacts/dsh-superagent-plus-superagent-\\d{8}-\\d{6}-\\d+\\.log' 2>&1$`)
-  expect(tmux.find(word => word.startsWith('umask 077; exec '))).toMatch(log)
+  // POSIX records tmux's pane PID (the service itself); Windows records the detached `cmd` that hosts it.
+  const recorded = readFileSync(join(control('superagent'), 'service.pid'), 'utf8')
+  expect(WINDOWS ? /^\d+\n$/.test(recorded) : recorded).toBe(WINDOWS ? true : `${pid}\n`)
+  if (!WINDOWS) {
+    const tmux = readFileSync(join(root, 'tmux.log'), 'utf8').split('---\n').find(call => call.startsWith('new-session'))!.split('\n')
+    // The checkout's path, which has a space, is one argument, and the log path inside it is quoted for the shell.
+    const checkout = realpathSync(root)
+    expect(tmux).toEqual(expect.arrayContaining(['-P', '-F', '#{pane_pid}', '-c', checkout]))
+    const log = new RegExp(`>> '${checkout.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.artifacts/dsh-superagent-plus-superagent-\\d{8}-\\d{6}-\\d+\\.log' 2>&1$`)
+    expect(tmux.find(word => word.startsWith('umask 077; exec '))).toMatch(log)
+  }
   const second = sleeper()
   started(service(pid), `${second} node node /opt/dsh --profile superagent`)
   const again = await run('start', '--url', url, '--timeout', '10')
@@ -161,7 +217,7 @@ it('exits 3 while the service waits for setup, from status and from start, which
   expect(await run('start', '--url', url, '--timeout', '10'))
     .toMatchObject({ code: 3, stdout: expect.stringContaining('waiting for setup: The GitHub Source names no repository.') })
 }, 20_000)
-it('restarts the service, and a restart whose graceful stop timed out does not keep recovery off', async () => {
+it('restarts the service without keeping recovery off', async () => {
   const url = await answering()
   const old = sleeper(), pid = sleeper()
   processes(service(old))
@@ -171,22 +227,34 @@ it('restarts the service, and a restart whose graceful stop timed out does not k
   expect(restarted).toMatchObject({ code: 0, stdout: expect.stringContaining('dsh-superagent-plus stopped.') })
   expect(restarted.stdout).not.toContain('Automatic recovery is paused')
   expect(existsSync(join(control('superagent'), 'manually-stopped'))).toBe(false)
-  expect(readFileSync(join(control('superagent'), 'service.pid'), 'utf8')).toBe(`${pid}\n`)
-  // A service that does not stop in time is left running, and the next check may restart it.
-  rmSync(join(root, 'launched'))
-  processes(service(sleeper(true)))
-  expect(await run('restart', '--url', url, '--timeout', '10', '--stop-timeout', '1'))
-    .toMatchObject({ code: 1, stderr: expect.stringContaining('Graceful stop timed out') })
-  expect(await status('superagent')).toMatchObject({ manually_stopped: false })
+  const recorded = readFileSync(join(control('superagent'), 'service.pid'), 'utf8')
+  expect(WINDOWS ? /^\d+\n$/.test(recorded) : recorded).toBe(WINDOWS ? true : `${pid}\n`)
 }, 20_000)
+posixOnly('a process that ignores SIGINT cannot be reproduced on Windows, where signals terminate')(
+  'a restart whose graceful stop timed out does not keep recovery off', async () => {
+    const url = await answering()
+    const pid = sleeper()
+    writeFileSync(join(root, 'pane'), `${pid}\n`)
+    started(service(pid))
+    expect(await run('restart', '--url', url, '--timeout', '10', '--stop-timeout', '5')).toMatchObject({ code: 0 })
+    // A service that does not stop in time is left running, and the next check may restart it.
+    rmSync(join(root, 'launched'))
+    processes(service(sleeper(true)))
+    expect(await run('restart', '--url', url, '--timeout', '10', '--stop-timeout', '1'))
+      .toMatchObject({ code: 1, stderr: expect.stringContaining('Graceful stop timed out') })
+    expect(await status('superagent')).toMatchObject({ manually_stopped: false })
+  }, 20_000)
 it('refuses a second control operation while one holds the profile\'s lock', async () => {
   mkdirSync(control('superagent'), { recursive: true })
   const held = join(root, 'held')
-  const holder = spawn('python3', ['-c', `import fcntl, pathlib, time
-lock = open(${JSON.stringify(join(control('superagent'), 'operation.lock'))}, 'a')
-fcntl.flock(lock, fcntl.LOCK_EX)
-pathlib.Path(${JSON.stringify(held)}).touch()
-time.sleep(30)`], { stdio: 'ignore' })
+  const holder = spawn(process.execPath, ['-e', [
+    "const fs = require('node:fs')",
+    'const fd = fs.openSync(process.env.HOLDER_LOCK, \'wx\')',
+    'fs.writeSync(fd, `${process.pid} 0\\n`)',
+    'fs.closeSync(fd)',
+    'fs.writeFileSync(process.env.HOLDER_HELD, \'held\')',
+    'setInterval(() => {}, 1000)',
+  ].join(';')], { stdio: 'ignore', env: { ...process.env, HOLDER_LOCK: join(control('superagent'), 'operation.lock'), HOLDER_HELD: held } })
   sleepers.push(holder)
   while (!existsSync(held)) await new Promise(resolve => setTimeout(resolve, 50))
   expect(await run('status')).toMatchObject({ code: 1,
@@ -196,21 +264,22 @@ it('refuses to start a service while no process runs it but something answers at
   const url = await answering(READY, true)
   expect(await run('start', '--url', url, '--timeout', '5'))
     .toMatchObject({ code: 1, stderr: expect.stringContaining('An existing orchestrator answers at this URL') })
-  expect(readFileSync(join(root, 'tmux.log'),
+  if (!WINDOWS) expect(readFileSync(join(root, 'tmux.log'),
     'utf8').split('---\n').filter(Boolean).map(call => call.split('\n')[0])).toEqual(['has-session'])
 }, 20_000)
-it('starts the service in a new window of the profile\'s tmux session when the session exists', async () => {
-  program('tmux', `for a in "$@"; do printf '%s\\n' "$a"; done >> '${root}/tmux.log'; echo --- >> '${root}/tmux.log'\n`
-    + `case "$1" in has-session) exit 0;; new-*) touch '${root}/launched'; cat '${root}/pane';; esac`)
-  const url = await answering()
-  const pid = sleeper()
-  writeFileSync(join(root, 'pane'), `${pid}\n`)
-  started(service(pid))
-  expect(await run('start', '--url', url, '--timeout', '10')).toMatchObject({ code: 0 })
-  const calls = readFileSync(join(root, 'tmux.log'), 'utf8').split('---\n').map(call => call.split('\n'))
-  expect(calls.find(call => call[0] === 'new-window')).toEqual(expect.arrayContaining(['-t', '=dsh-superagent-plus:']))
-  expect(calls.some(call => call[0] === 'new-session')).toBe(false)
-}, 20_000)
+posixOnly('tmux session reuse has no Windows equivalent; the detached start path is covered by the other tests')(
+  'starts the service in a new window of the profile\'s tmux session when the session exists', async () => {
+    program('tmux', `for a in "$@"; do printf '%s\\n' "$a"; done >> '${root}/tmux.log'; echo --- >> '${root}/tmux.log'\n`
+      + `case "$1" in has-session) exit 0;; new-*) touch '${root}/launched'; cat '${root}/pane';; esac`)
+    const url = await answering()
+    const pid = sleeper()
+    writeFileSync(join(root, 'pane'), `${pid}\n`)
+    started(service(pid))
+    expect(await run('start', '--url', url, '--timeout', '10')).toMatchObject({ code: 0 })
+    const calls = readFileSync(join(root, 'tmux.log'), 'utf8').split('---\n').map(call => call.split('\n'))
+    expect(calls.find(call => call[0] === 'new-window')).toEqual(expect.arrayContaining(['-t', '=dsh-superagent-plus:']))
+    expect(calls.some(call => call[0] === 'new-session')).toBe(false)
+  }, 20_000)
 it('exits 1 when the started service does not answer in time, and leaves its process running', async () => {
   const pid = sleeper()
   writeFileSync(join(root, 'pane'), `${pid}\n`)
@@ -219,16 +288,19 @@ it('exits 1 when the started service does not answer in time, and leaves its pro
     .toMatchObject({ code: 1, stderr: expect.stringContaining('Startup health check timed out') })
   expect(() => process.kill(pid, 0)).not.toThrow()
 }, 20_000)
-it('does not signal a process that took the recorded service PID, and keeps a stop that timed out', async () => {
+it('does not signal a process that took the recorded service PID', async () => {
   mkdirSync(control('superagent'), { recursive: true })
   const other = sleeper()
   processes(`${other} sleep sleep 60`)
   writeFileSync(join(control('superagent'), 'service.pid'), `${other}\n`)
   expect(await run('stop', '--stop-timeout', '1')).toMatchObject({ code: 0 })
   expect(() => process.kill(other, 0)).not.toThrow()
-  // A service that does not stop in time keeps the stop, so recovery does not start it again.
-  rmSync(join(control('superagent'), 'manually-stopped'))
-  processes(service(sleeper(true)))
-  expect(await run('stop', '--stop-timeout', '1')).toMatchObject({ code: 1, stderr: expect.stringContaining('Graceful stop timed out') })
-  expect(existsSync(join(control('superagent'), 'manually-stopped'))).toBe(true)
 }, 20_000)
+posixOnly('a process that ignores SIGINT cannot be reproduced on Windows, where signals terminate')(
+  'keeps a stop that timed out', async () => {
+    mkdirSync(control('superagent'), { recursive: true })
+    // A service that does not stop in time keeps the stop, so recovery does not start it again.
+    processes(service(sleeper(true)))
+    expect(await run('stop', '--stop-timeout', '1')).toMatchObject({ code: 1, stderr: expect.stringContaining('Graceful stop timed out') })
+    expect(existsSync(join(control('superagent'), 'manually-stopped'))).toBe(true)
+  }, 20_000)

@@ -10,7 +10,7 @@ It is also a way of working with an agent: **take as little human attention as p
 
 Two features differentiate this fork from the upstream prototype; both land in later development phases:
 
-- **Native Windows support** — *in progress*. The upstream assumes a POSIX host (a Python `scripts/` service runner built on `fcntl` + `tmux`, POSIX shell worker shims, `sh`-based setup probes). This fork targets running the bundle natively on Windows 11: a cross-platform Node service runner (start/stop/status/restart, logs, stop marker, API health check), `.cmd`/`.ps1` command shims, `win32` setup probes, and platform-gated tests. See [docs/PORTING-Windows.md](docs/PORTING-Windows.md) for the file-by-file design.
+- **Native Windows support** — *usable since this fork's Phase 2A*. The upstream assumes a POSIX host; this fork runs natively on Windows 11: a cross-platform Node service runner (`scripts/dsh-superagent-plus.mjs`: start/stop/status/restart, logs, stop marker, API health check, the same four exit codes), `.cmd` command shims, platform-aware setup probes and path schemas, `pwsh`/`powershell` prepare commands, and platform-gated tests. Requires Node 22.19+/24+ and git 2.32+ (Git for Windows); tmux and Python are no longer required on either platform. Windows-specific gaps and the environment workarounds are listed in [docs/PORTING-Windows.md](docs/PORTING-Windows.md).
 - **Optional DingTalk source** — *roadmap*. Alongside the existing GitHub and Feishu sources, an optional DingTalk source would let the team request work from DingTalk chats, following the same Source plugin architecture documented in [docs/008-cookbook.md](docs/008-cookbook.md).
 
 ## Setup

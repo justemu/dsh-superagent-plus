@@ -11,20 +11,29 @@ import type { Deployment } from '../deployment.ts'
 import { SetupError } from '../setup.ts'
 import { CliError } from './commands.ts'
 
-const MARKER = '# Written by dsh-superagent-plus on every start; edits are lost.'
+const MARKER_TEXT = 'Written by dsh-superagent-plus on every start; edits are lost.'
 /** Markers of files written under the project's earlier names (`dsh-tag`, `dsh-go`, `dsh-freelancer`), which `dsh-superagent-plus` owns and replaces too. */
-const LEGACY_MARKERS = ['dsh-tag', 'dsh-go', 'dsh-freelancer'].map(name => `# Written by ${name} on every start; edits are lost.`)
+const LEGACY_TEXT = ['dsh-tag', 'dsh-go', 'dsh-freelancer'].map(name => `Written by ${name} on every start; edits are lost.`)
+/** The marker line in a shell script or git configuration, and in a Windows `.cmd` shim; `written()` accepts both spellings on every platform. */
+const shellMarker = (text: string): string => `# ${text}`
+const cmdMarker = (text: string): string => `rem ${text}`
 /** Commands workers need, which `blockedCommands` cannot block: the shims and git. */
 export const WORKER_COMMANDS: readonly string[] = ['gh', 'git', 'lark-cli']
 export const workerBin = (stateDir: string): string => join(stateDir, 'worker-bin')
 export const workerGitConfig = (stateDir: string): string => join(stateDir, 'worker-gitconfig')
 const shellQuote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`
 const gitQuote = (value: string): string => `"${value.replace(/[\\"]/g, char => `\\${char}`)}"`
+/**
+ * The `!` credential-helper command line git runs through a shell. Git for Windows ships its own `sh.exe`, so the POSIX
+ * single-quoting (and the backslash path it quotes literally) works there too; the gitconfig value itself is `gitQuote`d.
+ */
 export const credentialHelper = (cli: string): string => `!${shellQuote(cli)} auth git-credential`
 
 export function sameDirectory(a: string, b: string): boolean {
   const real = (path: string): string => { try { return realpathSync(path) } catch { return resolve(path) } }
-  return real(a) === real(b)
+  const [left, right] = [real(a), real(b)]
+  // Windows paths compare case-insensitively and `realpath` may keep the spelled case of the last segment (PORTING-Windows §3.2).
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
 }
 export function withoutDirectory(path: string, dir: string): string {
   return path.split(delimiter).filter(entry => !sameDirectory(entry, dir)).join(delimiter)
@@ -57,11 +66,13 @@ export function agentVariables(stateDir: string): Record<string, string | undefi
   }
 }
 
-/** True when a regular file starts with the dsh-superagent-plus marker in its first two lines; a symbolic link, directory, or other non-regular file never counts as written by dsh-superagent-plus. */
+/** True when a regular file starts with a dsh-superagent-plus marker in its first two lines; a symbolic link, directory, or other non-regular file never counts as written by dsh-superagent-plus. */
 async function written(file: string): Promise<boolean> {
   if (!(await lstat(file)).isFile()) return false
-  const head = (await readFile(file, 'utf8')).split('\n', 2)
-  return [MARKER, ...LEGACY_MARKERS].some(marker => head.includes(marker))
+  // `.cmd` files are written with CRLF; the marker comparison ignores the carriage return.
+  const head = (await readFile(file, 'utf8')).split('\n', 2).map(line => line.replace(/\r$/, ''))
+  const markers = [MARKER_TEXT, ...LEGACY_TEXT].flatMap(text => [shellMarker(text), cmdMarker(text)])
+  return head.some(line => markers.includes(line))
 }
 async function own(file: string, text: string, mode = 0o644): Promise<void> {
   let foreign = false
@@ -83,20 +94,39 @@ export async function writeEnvironment(deployment: Pick<Deployment, 'stateDir' |
   const before = await readdir(dir)
   for (const name of before) { const file = join(dir, name); if (!await written(file)) throw new SetupError('foreignFile', { file }) }
   // Workers may be running concurrently: write each shim to a temp file and atomically rename it so no command ever resolves past the shim directory.
+  const windows = process.platform === 'win32'
   const kept = new Set<string>()
   const shim = async (name: string, body: string): Promise<void> => {
-    const temporary = join(dir, `.${name}.${process.pid}.tmp`)
-    await writeFile(temporary, `#!/bin/sh\n${MARKER}\n${body}\n`, { mode: 0o755 })
-    await rename(temporary, join(dir, name))
-    kept.add(name)
+    // Windows resolves `gh` to `gh.cmd` through PATHEXT; POSIX keeps the extensionless executable script (PORTING-Windows §1).
+    const file = windows ? `${name}.cmd` : name
+    const temporary = join(dir, `.${file}.${process.pid}.tmp`)
+    const text = windows ? `@echo off\r\n${cmdMarker(MARKER_TEXT)}\r\n${body.replaceAll('\n', '\r\n')}\r\n`
+      : `#!/bin/sh\n${shellMarker(MARKER_TEXT)}\n${body}\n`
+    await writeFile(temporary, text, { mode: 0o755 })
+    await rename(temporary, join(dir, file))
+    kept.add(file)
   }
+  // Each shim strips its own directory from PATH before it execs its target, so a wrapper resolving `gh` by name reaches
+  // the real binary. POSIX walks the `:`-separated PATH; the `.cmd` shim filters the `;`-separated PATH with a `for`
+  // loop of quoted entries, comparing case-insensitively as Windows resolves paths.
   const withoutShims = [
     `self=${shellQuote(dir)}`, 'rest=', 'IFS=:', 'set -f',
     'for entry in $PATH; do [ "$entry" = "$self" ] || rest="${rest:+$rest:}$entry"; done',
     'set +f', 'unset IFS', 'PATH=$rest', 'export PATH',
   ].join('\n')
-  const run = (program: string): string => `${withoutShims}\nexec ${shellQuote(program)} "$@"`
-  const fail = (message: string): string => `echo ${shellQuote(message)} >&2\nexit 1`
+  const withoutShimsCmd = [
+    `set "SELF=${dir}"`, 'set "NEWPATH="',
+    'for %%P in ("%PATH:;=";"%") do call :keep "%%~P"',
+    'set "PATH=%NEWPATH%"',
+  ].join('\n')
+  const run = (program: string): string => windows
+    // `setlocal` first, so the PATH edit stays inside the shim when an outer batch file `call`s it; the `:keep`
+    // subroutine appends every entry except the shim's own directory (Windows resolves paths case-insensitively).
+    ? ['setlocal', withoutShimsCmd, `"${program}" %*`, 'exit /b %ERRORLEVEL%', ':keep',
+      'if /I "%~1"=="%SELF%" exit /b 0',
+      'if defined NEWPATH (set "NEWPATH=%NEWPATH%;%~1") else (set "NEWPATH=%~1")', 'exit /b 0'].join('\n')
+    : `${withoutShims}\nexec ${shellQuote(program)} "$@"`
+  const fail = (message: string): string => windows ? `>&2 echo ${message}\nexit /b 1` : `echo ${shellQuote(message)} >&2\nexit 1`
   await shim('gh', run(github.cli))
   await shim('lark-cli', feishu ? run(feishu.cli) : fail('lark-cli is unavailable: this installation has no Feishu bot.'))
   for (const name of new Set(blockedCommands.filter(name => !WORKER_COMMANDS.includes(name)))) {
@@ -104,7 +134,7 @@ export async function writeEnvironment(deployment: Pick<Deployment, 'stateDir' |
   }
   for (const name of before) if (!kept.has(name)) await unlink(join(dir, name))
   await own(workerGitConfig(stateDir), [
-    MARKER,
+    shellMarker(MARKER_TEXT),
     // Make git refuse to commit without an explicit identity set by the worker instead of guessing from the operator's OS user.
     '[user]', '\tuseConfigOnly = true',
     '[credential]', '\thelper =',
@@ -139,7 +169,12 @@ export async function verifyEnvironment(deployment: Pick<Deployment, 'github' | 
   const { github, stateDir } = deployment
   // `-z` separates fields with NUL and never quotes paths.
   const helpers = (await runAsWorker(subprocess, ['git', 'config', '-z', '--show-origin', '--get-all', 'credential.https://github.com.helper'], stateDir, AbortSignal.any([signal, AbortSignal.timeout(60_000)])).catch(() => '')).split('\0')
-  if (helpers.join('\0') !== [`file:${workerGitConfig(stateDir)}`, credentialHelper(github.cli), ''].join('\0')) throw new SetupError('gitTooOld')
+  // Windows git may report the origin path with `/` separators or another drive-letter case than the configured value;
+  // compare normalized spellings so a real helper mismatch still fails (PORTING-Windows §3.4).
+  const normalize = (value: string): string => process.platform === 'win32'
+    ? value.replaceAll('\\', '/').replace(/^file:([A-Za-z]):/, (_match, letter: string) => `file:${letter.toLowerCase()}:`)
+    : value
+  if (helpers.map(normalize).join('\0') !== [`file:${workerGitConfig(stateDir)}`, credentialHelper(github.cli), ''].map(normalize).join('\0')) throw new SetupError('gitTooOld')
 }
 
 /**
