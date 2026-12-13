@@ -374,6 +374,11 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `src/sources/feishu-read.ts` | The `feishu/` reads of a Trigger's message, its root, parent and topic, and `feishuThreadContext`, which gives them to assessments with their images |
 | `src/sources/admission-context.ts` | The bounded window an assessment starts from: the first pages of a Trigger's Thread, read through its kind, and the messages around the Trigger |
 | `src/sources/feishu-image.ts` | Reads a Feishu message's image as an attachment for the assessing Session |
+| `src/sources/dingtalk.ts` | The DingTalk kind and plugin entry, exported as `./dingtalk-watch` |
+| `src/sources/dingtalk-cli.ts` | The `dws` transport: the dedicated `DWS_CONFIG_DIR`, the configuration the Channel sends under, and the JSON every call parses |
+| `src/sources/dingtalk-trigger.ts` | DingTalk messages as Triggers, by one rule for live events, history pages and topic pages, with the `dingtalk/` addresses and message times |
+| `src/sources/dingtalk-loops.ts` | The DingTalk loops: the event consumer, conversation history recovery and polling of subscribed topics |
+| `src/sources/dingtalk-channel.ts` | The DingTalk Channel: idempotent replies under the source message, the robot route's local receipts, `sent` or `gone`, and links |
 | `src/client/index.tsx` | The client plugin entry: the sidebar entry, the main panel and the page in DeepSeek Harness's Plugin Manager |
 | `src/client/app.tsx` | The panel: header, search, glossary, tabs and the page of the current route |
 | `src/client/provider.tsx` | What every page reads from its host: copy, calls, navigation, notices, the state poll, and `restart`, which reads the state quickly while dsh-superagent-plus restarts |
@@ -408,6 +413,7 @@ Some generic modules still refer directly to GitHub or Feishu:
 | `tests/policy.spec.ts` | Source scope, the gate, the admission table, Mandate revalidation, the Policy version, settings migrations and assessment outcomes |
 | `tests/registry.spec.ts` | `SourceRegistry`: instances, validation, Policy parts, Channels and Thread context |
 | `tests/sources.spec.ts` | The Feishu and GitHub Sources on a `SourceContext`: translation, polls and read positions, the pull request rules, health |
+| `tests/dingtalk.spec.ts` | The DingTalk Source: translation and scope, history recovery and its cursor, the Channel's replies and the robot route, the Policy's sync and rows, the execution environment, and the event consumer on a scripted child |
 | `tests/commands.spec.ts` | CLI calls as the deployment's accounts, the Channels' answers, and repository-scoped GitHub calls |
 | `tests/feishu-read.spec.ts`, `tests/github-read.spec.ts` | Feishu and GitHub reads |
 | `tests/admission-context.spec.ts`, `tests/feishu-image.spec.ts` | The Thread window of assessments, and Feishu image reads |

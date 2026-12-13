@@ -55,4 +55,13 @@ export const KV = {
   feishu: { chats: record<Record<string, boolean>>('feishu-chats'), history: family<string, [chat: string]>('feishu-history:'),
     topics: family<Record<string, string>, [chat: string]>('feishu-history-threads:'),
     seen: family<string[], [thread: string]>('thread-seen:'), initialized: family<boolean, [thread: string]>('thread-initialized:') },
+  /**
+   * DingTalk Source: known conversations (`true` for direct messages); per-chat history cursor and active topics mapped from
+   * topic ID to last-seen timestamp; per-polled-thread seen message IDs and initialization flag.
+   */
+  dingtalk: { chats: record<Record<string, boolean>>('dingtalk-chats'),
+    history: family<string, [chat: string]>('dingtalk-history:'),
+    topics: family<Record<string, string>, [chat: string]>('dingtalk-history-threads:'),
+    seen: family<string[], [thread: string]>('dingtalk-thread-seen:'),
+    initialized: family<boolean, [thread: string]>('dingtalk-thread-initialized:') },
 }
