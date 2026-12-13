@@ -1,13 +1,30 @@
 {
   "name": "dsh-superagent-plus",
-  "author": "DeepSeek Harness Team <team@dsh.dev>",
+  "author": "justemu",
   "license": "MIT",
   "version": "0.1.0",
-  "private": true,
+  "private": false,
   "description": "Enhanced fork of dsh-superagent for one GitHub repository, as a DSH (DeepSeek Harness) bundle: it listens to GitHub and optionally Feishu, evaluates requests under a Policy, turns authorized ones into Tickets, and executes each in its own DSH Session. Fork roadmap: native Windows support (in progress) and an optional DingTalk source.",
+  "homepage": "https://github.com/justemu/dsh-superagent-plus#readme",
+  "bugs": {
+    "url": "https://github.com/justemu/dsh-superagent-plus/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/justemu/dsh-superagent-plus"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "agent",
+    "coding-agent",
+    "windows",
+    "github",
+    "feishu",
+    "dingtalk"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "type": "module",
   "main": "lib/index.js",
@@ -21,6 +38,7 @@
     "./github-watch": "./lib/github-watch.js",
     "./feishu-watch": "./lib/feishu-watch.js",
     "./dingtalk-watch": "./lib/dingtalk-watch.js",
+    "./icon": "./icon.svg",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
@@ -30,7 +48,10 @@
     "locale/*.json",
     "README.md",
     "prompts",
-    "skills"
+    "skills",
+    "icon.svg",
+    "docs",
+    "examples"
   ],
   "dsh": {
     "bundle": {
@@ -56,7 +77,7 @@
     "check": "pnpm typecheck && pnpm test && pnpm build"
   },
   "engines": {
-    "node": "^22.19.0 || >=24.0.0",
+    "node": "^22.16.0 || >=24.0.0",
     "dsh": "^0.2.1-alpha.2 || ^0.3.0-rc.1"
   },
   "packageManager": "pnpm@11.7.0",

@@ -21,7 +21,7 @@ Verified on **Windows 11 with Node 22.16 and DeepSeek Harness 0.3.0-rc.1**; the 
 
 Two features differentiate this fork from the upstream prototype:
 
-- **Native Windows support** — *usable since Phase 2A*. The upstream assumes a POSIX host; this fork runs natively on Windows 11: a cross-platform Node service runner (`scripts/dsh-superagent-plus.mjs`: start/stop/status/restart, logs, stop marker, API health check, the same four exit codes), `.cmd` command shims, platform-aware setup probes and path schemas, `pwsh`/`powershell` prepare commands, and platform-gated tests. Requires Node 22.19+/24+ and git 2.32+ (Git for Windows); tmux and Python are no longer required on either platform. Day-to-day Windows operation — service script, shims, setup/prepare, Task Scheduler hourly check, sandbox limits and troubleshooting — is in [docs/009-windows.md](docs/009-windows.md); the porting design and the environment workarounds for the toolchain are in [docs/PORTING-Windows.md](docs/PORTING-Windows.md).
+- **Native Windows support** — *usable since Phase 2A*. The upstream assumes a POSIX host; this fork runs natively on Windows 11: a cross-platform Node service runner (`scripts/dsh-superagent-plus.mjs`: start/stop/status/restart, logs, stop marker, API health check, the same four exit codes), `.cmd` command shims, platform-aware setup probes and path schemas, `pwsh`/`powershell` prepare commands, and platform-gated tests. Requires Node 22.16+/24+ and git 2.32+ (Git for Windows); tmux and Python are no longer required on either platform. Day-to-day Windows operation — service script, shims, setup/prepare, Task Scheduler hourly check, sandbox limits and troubleshooting — is in [docs/009-windows.md](docs/009-windows.md); the porting design and the environment workarounds for the toolchain are in [docs/PORTING-Windows.md](docs/PORTING-Windows.md).
 - **Optional DingTalk source** — *roadmap*. Alongside the existing GitHub and Feishu sources, an optional DingTalk source would let the team request work from DingTalk chats, following the same Source plugin architecture documented in [docs/008-cookbook.md](docs/008-cookbook.md). The spike in [docs/DINGTALK-SPIKE.md](docs/DINGTALK-SPIKE.md) probed the `dws` CLI read-only and concluded: of the cookbook's eleven steps, **8 are ready, 3 are partial (event payload fields, trigger identity, channel send), none are missing**; the recommended architecture is **Plan A — a dedicated DingTalk user account in its own `DWS_CONFIG_DIR`, with an event stream as the primary trigger and polling as the fallback**, keeping the bot identity only as a future switch once `dws` provides bot events, idempotent sends and thread writes. Implementation has not started.
 
 ## Install
@@ -68,6 +68,29 @@ Setup has many steps, so an agent does it with you. Ask your coding agent:
 > Read SETUP.md in this repository and set up dsh-superagent-plus with me.
 
 It asks one short question at a time, shows the full plan once, and then installs and configures everything. [SETUP.md](SETUP.md) is what it follows (its probe has a Windows branch).
+
+## What it reads and writes, and what it connects to
+
+**Files it reads**
+
+- Its own installed package (`package.json`, `cordis.patch.yml`, `locale/*.json`, `prompts/`, `skills/`, `docs/`) and the profile's `cordis.patch.yml`, where the bundle patch and the agent presets live.
+- The one GitHub repository it watches, through the `gh` CLI and `git`.
+- IM content only through the configured CLI — `lark-cli` for Feishu, `dws` for DingTalk — of the conversations that Source receives; nothing is read from those platforms beyond messages, threads and chat membership.
+
+**Files it writes** (only inside the profile's `stateDir`, the execution directory and each ticket's worktree)
+
+- `orchestrator.sqlite` — triggers, tickets, decisions, prompt revisions and KV — plus the `stateDir` directory lock.
+- `worker-bin` / `worker-gitconfig`: the command shim and the dedicated git credential helper worker shells run under, so a worker never uses your own credentials.
+- Each ticket's worktree under the execution directory (`stateDir/work` by default), created by `git`.
+- The service runner's log files and manual-stop marker (`scripts/dsh-superagent-plus.mjs`).
+
+No credentials, tokens or keys are written into prompts, tickets or logs.
+
+**External services it connects to**
+
+- `github.com` — issues, pull requests, checks and comments of the watched repository, over HTTPS via `gh` and `git`.
+- The IM platform behind the optional Source you enable: **Feishu** (`lark-cli`) and/or **DingTalk** (`dws`, disabled by default); with a Source off, no connection to that platform is made.
+- The model provider configured in DeepSeek Harness — prompts and tool calls reach it through DSH; this bundle ships no model access of its own.
 
 ## Documentation
 

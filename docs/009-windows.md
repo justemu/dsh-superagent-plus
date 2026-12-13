@@ -11,7 +11,7 @@
 | 项 | 要求 | 说明 |
 | --- | --- | --- |
 | 系统 | Windows 11（x64）实测 | 其他版本未覆盖 |
-| Node.js | `engines.node`：`^22.19.0 \|\| >=24.0.0` | 本机开发实测 22.16 可运行（pnpm 只告警不阻断），声明范围见 COMPATIBILITY |
+| Node.js | `engines.node`：`^22.16.0 \|\| >=24.0.0` | 下限即本机实测版本（全量测试在 22.16 跑绿，见 COMPATIBILITY），`>=24` 分支未复测 |
 | DSH | `engines.dsh`：`^0.2.1-alpha.2 \|\| ^0.3.0-rc.1` | 冒烟与面板核验在 **0.3.0-rc.1** 完成 |
 | git | 2.32+（Git for Windows） | 必须带 `sh.exe`：worker 的 git 凭据 helper 用 POSIX 单引号书写，靠 Git for Windows 的 shell 执行 |
 | PowerShell | 内置 Windows PowerShell 5.1 即可 | `pwsh` 7 可选但**建议安装**：prepare 命令里的 `&&` 链需要它 |

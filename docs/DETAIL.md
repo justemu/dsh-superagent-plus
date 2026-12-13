@@ -44,7 +44,7 @@ Proactive coding agent for one GitHub repository, packaged as a DeepSeek Harness
 
 ## Requirements / 运行要求
 
-- DeepSeek Harness within `engines.dsh` (`^0.2.1-alpha.2 || ^0.3.0-rc.1`)；Node `^22.19.0 || >=24.0.0`；git 2.32+（Git for Windows）；GitHub CLI 2.48+。
+- DeepSeek Harness within `engines.dsh` (`^0.2.1-alpha.2 || ^0.3.0-rc.1`)；Node `^22.16.0 || >=24.0.0`；git 2.32+（Git for Windows）；GitHub CLI 2.48+。
 - POSIX 上需 tmux；**Windows 不需要 tmux / Python**。
 - 一个 github.com 仓库与一个专用 agent 账号（不是你自己的账号）。
 

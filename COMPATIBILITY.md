@@ -11,8 +11,10 @@
 `package.json` 声明：
 
 ```json
-"engines": { "node": "^22.19.0 || >=24.0.0", "dsh": "^0.2.1-alpha.2 || ^0.3.0-rc.1" }
+"engines": { "node": "^22.16.0 || >=24.0.0", "dsh": "^0.2.1-alpha.2 || ^0.3.0-rc.1" }
 ```
+
+> `engines.node` 下限在 Phase 4 由 `^22.19.0` 放宽为 `^22.16.0`：全量 `pnpm exec vitest run --pool=threads` 在 **Node 22.16.0** 上 **1195 通过 / 31 跳过 / 0 失败**（2026-12-14，Phase 4 集成轮），实测即声明；`>=24` 分支未在本机复测。
 
 | DSH 版本 | 结论 | 证据 |
 | --- | --- | --- |
@@ -161,7 +163,7 @@ dsh web: http://127.0.0.1:3099/?token=…
 | 3 | `credentialHelper` 保持 POSIX 单引号 | 依赖 Git for Windows 自带 `sh.exe`；不带 sh 的原生 Win32 git 构建未覆盖 | 已登记风险 |
 | 4 | Windows 的停止信号立即终止 | `stop` 前需等 Executor 跑完一步；无优雅收尾窗口 | 006 / 009 已注明 |
 | 5 | `serves()` 只认 `--profile` 写法 | 用 `dsh <name>` 位置参数启动的服务不被 `status` 识别（与上游 Python 版一致） | 有意保持 parity |
-| 6 | `engines.node` 为 `^22.19.0 \|\| >=24.0.0`，而测试矩阵在 **Node 22.16** 上通过 | 声明范围与实测版本不一致（pnpm 只告警不阻断） | **待决策**：改 `engines.node`，或在 22.19+/24+ 上复测 |
+| 6 | `engines.node` 曾为 `^22.19.0 \|\| >=24.0.0`，而测试矩阵在 **Node 22.16** 上通过 | 声明范围与实测版本不一致（pnpm 只告警不阻断） | **已处理（Phase 4）**：放宽为 `^22.16.0 \|\| >=24.0.0`，依据见 §1 的实测说明；`>=24` 分支未复测 |
 | 7 | 未发布到 npm | 商店安装命令尚未生效（见 [README.md](README.md) 的 store 占位） | 待发布 |
 | 8 | `vitest.config.ts` 池配置未改 | 沙箱内必须手动 `--pool=threads` | 沿用上游配置的最小改动 |
 | 9 | macOS / Linux 上本 fork 的真实主机回归 | POSIX 分支由 14 个契约用例把守，但未在真实 Linux/macOS 主机跑过 | 未覆盖 |
