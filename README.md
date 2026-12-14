@@ -78,6 +78,8 @@ Setup has many steps, so an agent does it with you. Ask your coding agent:
 
 It asks one short question at a time, shows the full plan once, and then installs and configures everything. [SETUP.md](SETUP.md) is what it follows (its probe has a Windows branch).
 
+After setup, walk [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) — the deployment acceptance checklist whose minimum sufficient evidence is one real issue → PR round trip.
+
 ## What it reads and writes, and what it connects to
 
 **Files it reads**
