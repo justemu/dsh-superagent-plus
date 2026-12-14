@@ -132,7 +132,7 @@ dsh plugin --profile superagent add "link:$PWD"
 
 ## Machine configuration
 
-Copy [examples/profile.cordis.patch.yml](../examples/profile.cordis.patch.yml) to `~/.dsh/profiles/superagent/cordis.patch.yml`, replacing that file, and replace every `<placeholder>`. For Feishu, also enable the `dsh-superagent-plus-feishu` entry there. The `webserver` entry sets the panel's port.
+Copy [examples/profile.cordis.patch.yml](../examples/profile.cordis.patch.yml) to `~/.dsh/profiles/superagent/cordis.patch.yml`, replacing that file, and replace every `<placeholder>`. The two optional sources ship `disabled: true`: a disabled source registers nothing, so its settings card appears only after you enable the entry and restart — for Feishu add `- id: dsh-superagent-plus-feishu` with `disabled: false`, for DingTalk the same with `dsh-superagent-plus-dingtalk`. The `webserver` entry sets the panel's port.
 
 | Key | Required | Meaning |
 | --- | --- | --- |
