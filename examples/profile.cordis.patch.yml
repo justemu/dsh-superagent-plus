@@ -5,6 +5,8 @@
     host: 127.0.0.1
     port: 3082
 - id: dsh-superagent-plus
+  # Optional: state lands in $DSH_HOME/state/dsh-superagent-plus by default.
+  # Set it only to keep the database, shims and worktrees somewhere else.
   config:
     stateDir: <absolute path, for example /home/me/.dsh/state/superagent>
 # Feishu is optional: uncomment to enable its Source, then set the bot's lark-cli on the Feishu Source.

@@ -2,6 +2,7 @@
 import { LIMITS } from './limits.ts'
 import { accessSync, constants, statSync } from 'node:fs'
 import { delimiter, isAbsolute, join } from 'node:path'
+import { homedir } from 'node:os'
 import type { Volatile } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
@@ -14,9 +15,15 @@ const reason = (error: unknown): string => error instanceof Error ? error.messag
 export const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\)/
 const absolutePattern = process.platform === 'win32' ? WINDOWS_ABSOLUTE : /^\//
 const absolute = (description: string) => s.string().pattern(absolutePattern).description(`${description} Absolute path.`)
+/**
+ * Where state lands when the entry configures nothing: `$DSH_HOME/state/dsh-superagent-plus` (`~/.dsh/state/...` when
+ * DSH_HOME is unset). It sits outside the profile, so reinstalling the profile keeps the database; set `stateDir` to
+ * keep state elsewhere (docs/006 §Machine configuration).
+ */
+export const DEFAULT_STATE_DIR = join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'state', 'dsh-superagent-plus')
 /** Plugin configuration of the dsh-superagent-plus entry. Volatile fields apply without a restart because dsh-superagent-plus reads them on each use; changing `stateDir` remounts the plugin. */
 export const Config = s.object({
-  stateDir: absolute('Directory for the database, locks, worker shims, the agent\'s git configuration and, by default, the ticket directories.').required(),
+  stateDir: absolute('Directory for the database, locks, worker shims, the agent\'s git configuration and, by default, the ticket directories.').default(DEFAULT_STATE_DIR),
   promptMaxChars: s.number().min(LIMITS.promptMaxChars.min).max(LIMITS.promptMaxChars.max).step(1).default(100000)
     .description('Largest saved prompt configuration, in characters.').volatile(),
   admissionContextMaxPages: s.number().min(LIMITS.admissionContextMaxPages.min).max(LIMITS.admissionContextMaxPages.max).step(1).default(10)
