@@ -67,7 +67,7 @@ Delete `.cache\dsh-home` afterwards to remove every trace.
   dsh plugin add https://github.com/justemu/dsh-superagent-plus/releases/download/v0.1.0/dsh-superagent-plus-0.1.0.tgz
   ```
 
-- **npm (preferred)**: `dsh plugin add dsh-superagent-plus` — takes effect once the package is published (publish in progress). Note pnpm resolves to versions at least 24h old, so right after the first publish name the version explicitly: `dsh plugin add dsh-superagent-plus@0.1.0`.
+- **npm (preferred) — published**: `dsh plugin add dsh-superagent-plus@0.1.0`. Note pnpm resolves to versions at least 24h old, so name the version explicitly right after a fresh release: `dsh plugin add dsh-superagent-plus@0.1.0`.
 - Until either is used, install from this checkout with `link:` as above. Store prerequisites are tracked in [PHASE3-DOCS-REPORT.md](PHASE3-DOCS-REPORT.md).
 
 ### Set it up with an agent
