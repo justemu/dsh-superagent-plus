@@ -2,7 +2,7 @@
   "name": "dsh-superagent-plus",
   "author": "justemu",
   "license": "MIT",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "description": "Enhanced fork of dsh-superagent for one GitHub repository, as a DSH (DeepSeek Harness) bundle: it listens to GitHub and optionally Feishu, evaluates requests under a Policy, turns authorized ones into Tickets, and executes each in its own DSH Session. Fork roadmap: native Windows support (in progress) and an optional DingTalk source.",
   "homepage": "https://github.com/justemu/dsh-superagent-plus#readme",
